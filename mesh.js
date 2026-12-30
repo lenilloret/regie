@@ -136,6 +136,9 @@ class Net {
 }
 // Une seule liaison à la fois par lampe physique. Une tentative remplacée n'a plus le droit de couper la suivante.
 const owner = new WeakMap();
+// Bluefy (iPhone, iPad) ne comprend pas les identifiants écrits en nombres, et ses erreurs sont parfois un simple chiffre, sans texte.
+const long = n => typeof n === 'number' ? n.toString(16).padStart(8, '0') + '-0000-1000-8000-00805f9b34fb' : n;
+const asErr = (e, quoi = 'erreur') => e instanceof Error ? e : e && typeof e === 'object' && e.message ? Object.assign(Error(e.message), { name: e.name || 'Error' }) : Error(`${quoi} (${typeof e === 'object' ? JSON.stringify(e) : String(e)})`);
 // Abandonne toute tentative en cours sur cette lampe (sinon la fenêtre de choix de Chrome peut rester bloquée).
 const halt = device => { const c = owner.get(device); owner.delete(device); device.gatt.disconnect(); c?.end?.(); };
 /** Liaison avec une lampe. Le journal ne contient jamais de clé. */
@@ -157,25 +160,26 @@ class Client {
   remove() { this.net.forget(this.a); this.a = null; }
 
   /* Liaison GATT */
+  static uuid = n => n;
   async open(device, svc, i, o, onPdu) {
     let g; const c = { on: false }, mine = () => { if (owner.get(device) !== c) throw Error('tentative remplacée'); }, prev = owner.get(device);
     owner.set(device, c); let step = 'connexion';
     try {
       if (prev) { prev.on = false; device.gatt.disconnect(); prev.end?.(); await sleep(600 * this.pause); mine(); }
       g = await limit(device.gatt.connect(), 10000, 'connexion sans réponse'); mine(); this.reached = true; step = 'service';
-      const s = await limit(g.getPrimaryService(svc), 10000, 'service sans réponse');
+      const s = await limit(g.getPrimaryService(Client.uuid(svc)), 10000, 'service sans réponse');
       step = 'caractéristiques';
-      const tx = await limit(s.getCharacteristic(i), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(o), 8000, 'caractéristique sans réponse'), j = joiner(onPdu); step = 'notifications';
-      const h = e => { const v = e.target.value; j(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
+      const tx = await limit(s.getCharacteristic(Client.uuid(i)), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(Client.uuid(o)), 8000, 'caractéristique sans réponse'), j = joiner(onPdu); step = 'notifications';
+      const h = e => { const v = e?.target?.value || rx.value; if (v) j(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
       rx.addEventListener('characteristicvaluechanged', h);
       const lost = () => { c.on = false; rx.removeEventListener('characteristicvaluechanged', h); device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) owner.delete(device); c.lost?.(); }; c.end = lost;
       device.addEventListener('gattserverdisconnected', lost);
       await limit(rx.startNotifications(), 8000, 'notifications refusées'); mine();
       c.on = true;
-      c.write = async (t, d) => { for (const f of frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); await limit(tx.writeValueWithoutResponse(f), 4000, 'liaison bloquée'); } };
+      c.write = async (t, d) => { for (const f of frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); await limit(tx.writeValueWithoutResponse ? tx.writeValueWithoutResponse(f) : tx.writeValue(f), 4000, 'liaison bloquée').catch(e => { throw asErr(e, 'envoi refusé'); }); } };
       c.close = () => { c.on = false; device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } lost(); }; // fermer avant de prévenir : l'appelant peut se reconnecter aussitôt
       return c;
-    } catch (e) { e.step = step; c.end?.(); if (!owner.get(device) || owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } throw e; }
+    } catch (x) { const e = asErr(x, 'refus à l’étape ' + step); e.step = step; c.end?.(); if (!owner.get(device) || owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } throw e; }
   }
 
   /* Appairage */
@@ -330,5 +334,5 @@ class Client {
   async model() { const m = String.fromCharCode(...await this.read(Cmd.version())).match(/([A-Za-z0-9][A-Za-z0-9 +.-]*)\w*?_V([\w.]+)\W*$/); return m && { name: m[1].trim(), ver: m[2] }; }
   forgetLocal() { this.remove(); this.drop(); }
 }
-return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Net, Client, halt, sleep, rnd };
+return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Net, Client, halt, sleep, rnd, long, asErr };
 })();

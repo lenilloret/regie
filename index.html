@@ -841,11 +841,13 @@ const planFeu=()=>ask('Nouveau plan de feu','Nom','Plan de feu '+(PJ.list.filter
 const IOS=!window.regieNatif&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 const AP={iPhone:'de l’iPhone',iPad:'de l’iPad'}[window.regieNatif?.ap]||(IOS||!/Macintosh/.test(navigator.userAgent)?'de l’appareil':'du Mac');
 let btOff=false;const canBT=!!navigator.bluetooth&&typeof Mesh!=='undefined',MK='regie-mesh-v1',links=new Map();
+if(canBT&&IOS)Mesh.Client.uuid=Mesh.long;
 let net=null,job='',lines=[];
 // Le journal survit au rechargement : c'est souvent là qu'on en a besoin.
 const JK='regie-journal';{const v=LS.get(JK);if(Array.isArray(v))lines=v.slice(-200).map(String)}
 let logT;const keepLog=()=>{clearTimeout(logT);LS.set(JK,lines.slice(-200))},log=t=>{lines.push(new Date().toLocaleTimeString('fr-FR')+'  '+t);if(lines.length>300)lines.shift();clearTimeout(logT);logT=setTimeout(keepLog,1000)};
-addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 27'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
+addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 28'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
+if(IOS)log('Navigateur : '+(navigator.userAgent.match(/Bluefy\S*/)?.[0]||'autre')+', iOS '+(navigator.userAgent.match(/OS (\d+[_.\d]*)/)?.[1]||'?')+'. Bluetooth : '+(navigator.bluetooth?['requestDevice','getAvailability','getDevices'].map(f=>f+(typeof navigator.bluetooth[f]==='function'?' oui':' non')).join(', '):'absent')+'.');
 if(canBT)try{net=new Mesh.Net({load(){const t=localStorage.getItem(MK);return t?JSON.parse(t):null},save(s){localStorage.setItem(MK,JSON.stringify(s))}});net.save()}catch(e){net=null;log('Enregistrement impossible : '+e.message)}
 const freeNodes=()=>(net?.s.nodes||[]).filter(n=>!S.lamps.some(l=>l.ad===n.addr));
 const nodeOf=l=>l.ad&&net?.s.nodes.find(n=>n.addr===l.ad)||null,link=l=>links.get(l.ad),live=l=>!!link(l)?.ready;
@@ -898,7 +900,15 @@ function relaunch(){if(passive)return true;if(window.regieReload)return window.r
 // Bluetooth du Mac allumé ? Chrome ne le dit pas toujours : sans réponse claire, on fait comme si oui.
 const powered=async()=>{try{return await Promise.race([radio().getAvailability(),Mesh.sleep(1500).then(()=>true)])!==false}catch{return true}};
 let giveUp=null,trying=null;
-const chooser=f=>Promise.race([radio().requestDevice({filters:f.map(s=>({services:[s]})),optionalServices:[0x1827,0x1828]}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
+const chooser=f=>IOS?chooserIOS(f):Promise.race([radio().requestDevice({filters:f.map(s=>({services:[s]})),optionalServices:[0x1827,0x1828]}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
+// Bluefy : identifiants en toutes lettres, et notre fenêtre s'efface pour ne pas passer devant sa liste. Si rien ne vient, on peut demander tous les appareils.
+let tout=false,rate=false;
+async function chooserIOS(f){const all=tout,ids=[0x1827,0x1828].map(Mesh.long);tout=false;rate=true;if(dlg.open)dlg.close();note('Choisis ta lampe dans la liste de Bluefy.');
+ log('Liste de Bluefy demandée'+(all?', tous les appareils.':'.'));const late=setTimeout(()=>{log('Toujours aucune réponse de la liste après 8 s.');note('Pas de liste à l’écran ? Réglages, puis « Mes lampes ».')},8000);
+ try{const d=await Promise.race([radio().requestDevice(all?{acceptAllDevices:true,optionalServices:ids}:{filters:f.map(s=>({services:[Mesh.long(s)]})),optionalServices:ids}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
+  if(!d?.gatt)throw Error('Bluefy n’a rendu aucun appareil.');rate=false;log('Appareil choisi.');return d}
+ catch(x){const e=Mesh.asErr(x,'Bluefy n’a rendu aucune lampe');log('Liste de Bluefy : '+(e.name||'')+' '+e.message);throw e}
+ finally{clearTimeout(late);if(job&&!dlg.open)finder()}}
 const why=e=>e.name==='NotFoundError'?'Aucune lampe choisie.':e.message;
 // Ouvre la liaison, termine la configuration si besoin, puis laisse la boucle d'envoi appliquer le plan.
 async function open(k,tries){
@@ -982,7 +992,7 @@ async function cancel(){stale=true;turn++;job='';giveUp?.();await renew();if(dlg
 const tell=t=>{job=t;log(t);if(dlg.open&&$('dm'))$('dm').textContent=t};
 const stop=k=>{if(!k)return;k.quit=true;k.wake?.();k.cl.drop();if(links.get(k.a)===k)links.delete(k.a)};
 // Un seul chemin pour tout : on choisit la lampe, la régie voit si elle la connaît et ne l'appaire que si nécessaire.
-const plug=(want=null,pour=null)=>!NB&&stale&&!anyReady()&&!job&&relaunch()||(job||(cible=pour),work(NB?'Choisis ta lampe dans la liste.':'Choisis ta lampe dans la fenêtre qui s’ouvre.',async on=>{
+const plug=(want=null,pour=null)=>!NB&&!IOS&&stale&&!anyReady()&&!job&&relaunch()||(job||(cible=pour),work(NB?'Choisis ta lampe dans la liste.':'Choisis ta lampe dans la fenêtre qui s’ouvre.',async on=>{
  if(links.size&&![...links.values()].some(k=>k.ready)){await renew();on()}
  const all=[...links.values()],held=all.filter(k=>!k.ready);let dev;
  for(const k of held){k.hold=true;if(!k.gone)Mesh.halt(k.dev)}
@@ -1036,13 +1046,13 @@ function finder(msg){
  const N=net?.s.nodes||[],off=job?'disabled':'';
  dialog(`<h2>Mes lampes</h2><p class="sub" id="dm" role="status" style="margin-bottom:14px">${esc(job||msg||(net?N.length?N.every(n=>links.get(n.addr)?.ready)?'Tout est connecté.':'Choisis ta lampe : la régie reconnaît celles que tu as déjà.':'Allume la lampe, approche-la et ferme SmallGoGo.':'Impossible d’enregistrer l’appairage sur cet appareil.'))}</p>
  ${N.map(n=>{const a=n.addr,on=S.lamps.some(l=>l.ad===a),k=links.get(a);return`<div class="hit"><div>${esc(nodeName(a))}<p class="sub">${k?.ready?(k.unsure?'Connectée, sans confirmation':'Connectée')+(on?'':', hors du plan'):job||k?.busy&&!k.gone?'Connexion…':k?.loop&&!k.gone?'Recherche en cours…':'Hors ligne'}</p></div>${k?.ready?on?'':`<button class="main tight" data-x="addput${a}">Remettre au plan</button>`:`<button class="tight" data-x="forget${a}" ${off}>Oublier</button><button class="main tight" autofocus data-x="addcon${a}" ${off}>Connecter</button>`}</div>`}).join('')}
- <div class="row" style="margin-top:16px"><button data-x="addnew" ${N.length?'':'class="main"'} ${off||(net?'':'disabled')}>Connecter ${N.length?'une autre lampe':'une lampe'}</button>${S.lamps.some(l=>!l.ad)?`<button data-x="addplan" ${off}>Connecter les lampes du plan</button>`:''}<button data-x="addsim">Ajouter une lampe simulée</button>${demos().length?'<button data-x="adddemo">Retirer les lampes simulées</button>':''}${N.length?'<button data-x="addtry">Essai de connexion</button>':''}${job?'<button class="main" data-x="addstop">Annuler la connexion</button>':NB?N.length?'<button data-x="addgive">Passer à un autre appareil</button>':'<button data-x="addtake">Récupérer mes lampes</button>':`<button data-x="addanew" ${N.length&&stale&&!anyReady()?'class="main"':''}>Rafraîchir la page</button>${N.length?`<button data-x="addgive">Passer à ${/Macintosh/.test(navigator.userAgent)&&!IOS?'l’app Mac':'un autre appareil'}</button>`:''}`}<button data-x="addlog">Copier le journal</button><button data-x="no">Fermer</button></div>`,x=>{
+ <div class="row" style="margin-top:16px"><button data-x="addnew" ${N.length?'':'class="main"'} ${off||(net?'':'disabled')}>Connecter ${N.length?'une autre lampe':'une lampe'}</button>${S.lamps.some(l=>!l.ad)?`<button data-x="addplan" ${off}>Connecter les lampes du plan</button>`:''}${IOS&&rate&&!job?'<button data-x="addtout">Voir tous les appareils Bluetooth</button>':''}<button data-x="addsim">Ajouter une lampe simulée</button>${demos().length?'<button data-x="adddemo">Retirer les lampes simulées</button>':''}${N.length?'<button data-x="addtry">Essai de connexion</button>':''}${job?'<button class="main" data-x="addstop">Annuler la connexion</button>':NB?N.length?'<button data-x="addgive">Passer à un autre appareil</button>':'<button data-x="addtake">Récupérer mes lampes</button>':`<button data-x="addanew" ${N.length&&stale&&!anyReady()?'class="main"':''}>Rafraîchir la page</button>${N.length?`<button data-x="addgive">Passer à ${/Macintosh/.test(navigator.userAgent)&&!IOS?'l’app Mac':'un autre appareil'}</button>`:''}`}<button data-x="addlog">Copier le journal</button><button data-x="no">Fermer</button></div>`,x=>{
   if(x==='addstop')return cancel();if(x==='addanew')return relaunch();if(x==='addgive')return give();if(x==='addtake')return take();
-  if(x==='addnew')return plug();if(x==='addsim')return simFind();if(x==='addplan')return aRelier();if(x.startsWith('addcon'))return plug(+x.slice(6));
+  if(x==='addnew')return plug();if(x==='addtout'){tout=true;return plug()}if(x==='addsim')return simFind();if(x==='addplan')return aRelier();if(x.startsWith('addcon'))return plug(+x.slice(6));
   if(x.startsWith('forget'))return freeAsk(+x.slice(6));
   if(x.startsWith('addput')){newLamp(nodeAt(+x.slice(6)));return finder('Lampe remise au plan.')}
   if(x==='addtry')return trial();
-  if(x==='addlog')return navigator.clipboard.writeText(report()).then(()=>{$('dm').textContent='Journal copié.'},()=>{$('dm').textContent='Copie refusée.'});
+  if(x==='addlog')return navigator.clipboard.writeText(report()).then(()=>{$('dm').textContent='Journal copié.'},()=>dialog(`<h2>Journal</h2><p class="sub" id="dm">Copie refusée par le navigateur. Sélectionne le texte pour le copier.</p><textarea readonly style="width:100%;height:40vh;margin-top:12px;border-radius:12px;padding:10px;background:var(--key);border:0;color:inherit;font:13px/1.4 ui-monospace,monospace;-webkit-user-select:text;user-select:text">${esc(report())}</textarea><div class="row" style="margin-top:12px"><button data-x="no">Fermer</button></div>`,()=>{}));
   if(x==='adddemo'){mark();const keep=new Set(S.lamps.filter(l=>l.ad).map(l=>l.id));S.lamps=S.lamps.filter(l=>l.ad);S.sel=S.sel.filter(i=>keep.has(i));
    for(const g of S.groups)g.ids=g.ids.filter(i=>keep.has(i));S.groups=S.groups.filter(g=>g.ids.length);S.scenes=S.scenes.filter(s=>s.l.some(q=>keep.has(q.id)));S.scene=null;build();ui();finder('Lampes simulées retirées. La flèche en haut les remet.')}})}
 function freeAsk(a){const nm=nodeName(a),k=links.get(a),on=!!k?.ready;dialog(`<h2>${on?'Libérer':'Oublier'} ${esc(nm)} ?</h2><p class="sub">${on?'La lampe oubliera la régie et pourra revenir dans SmallGoGo.':'La lampe est hors ligne : la régie va l’oublier, mais il faudra réinitialiser son Bluetooth pour l’utiliser à nouveau.'}</p><div class="row" style="margin-top:16px"><button class="main" data-x="yes">${on?'Libérer':'Oublier'}</button><button data-x="no">Garder</button></div>`,async x=>{
