@@ -1,0 +1,334 @@
+// Bluetooth Mesh minimal pour navigateur (Web Bluetooth) : appairage, configuration, commandes « Lq ».
+// Écrit d'après la spécification Bluetooth Mesh Profile 1.0.1. Les commandes propres aux lampes (Lq)
+// viennent de la documentation de poncho-dlv/klixa-lan-devices (licence Apache 2.0).
+'use strict';
+const Mesh = (() => {
+const cat = (...a) => { const l = a.map(x => x instanceof Uint8Array ? x : Uint8Array.from(x)), o = new Uint8Array(l.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of l) { o.set(x, i); i += x.length; } return o; };
+const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+const unhex = s => Uint8Array.from((s.match(/../g) || []).map(x => parseInt(x, 16)));
+const asc = s => Uint8Array.from(s, c => c.charCodeAt(0));
+const be = (v, n) => { const o = new Uint8Array(n); for (let i = n - 1; i >= 0; i--) { o[i] = v % 256; v = Math.floor(v / 256); } return o; };
+const num = b => b.reduce((n, x) => n * 256 + x, 0);
+const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const Z16 = new Uint8Array(16);
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+
+/* AES-128, un bloc (WebCrypto n'offre ni ECB ni CCM) */
+const SB = new Uint8Array(256);
+{ let p = 1, q = 1; do { p ^= (p << 1) ^ (p & 128 ? 0x11b : 0); p &= 255; q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9; const r = (q << 8 | q); SB[p] = (q ^ (r >> 7) ^ (r >> 6) ^ (r >> 5) ^ (r >> 4) ^ 0x63) & 255; } while (p !== 1); SB[0] = 0x63; }
+const x2 = a => ((a << 1) ^ (a & 128 ? 0x1b : 0)) & 255;
+function aes(key, block) {
+  const w = [...key]; let rc = 1;
+  for (let i = 16; i < 176; i += 4) {
+    let t = w.slice(i - 4, i);
+    if (i % 16 === 0) { t = [SB[t[1]] ^ rc, SB[t[2]], SB[t[3]], SB[t[0]]]; rc = x2(rc); }
+    for (let j = 0; j < 4; j++) w.push(w[i - 16 + j] ^ t[j]);
+  }
+  let s = [...block].map((b, i) => b ^ w[i]);
+  for (let r = 1; r <= 10; r++) {
+    const t = s.map((_, i) => SB[s[(i + 4 * (i % 4)) % 16]]);
+    s = r === 10 ? t : t.map((_, i) => { const c = i & 12, a = t[i], n = t[c | (i + 1) & 3]; return a ^ t[c] ^ t[c | 1] ^ t[c | 2] ^ t[c | 3] ^ x2(a ^ n); });
+    s = s.map((b, i) => b ^ w[r * 16 + i]);
+  }
+  return Uint8Array.from(s);
+}
+const xor = (a, b) => a.map((x, i) => x ^ b[i]);
+function cmac(key, m) {
+  const dbl = b => { const o = new Uint8Array(16); for (let i = 0; i < 16; i++) o[i] = b[i] << 1 | (b[i + 1] || 0) >> 7; if (b[0] & 128) o[15] ^= 0x87; return o; };
+  const k1 = dbl(aes(key, Z16)), n = Math.max(1, Math.ceil(m.length / 16)), rest = m.slice((n - 1) * 16);
+  const last = rest.length === 16 ? xor(rest, k1) : xor(cat(rest, [128], new Uint8Array(15 - rest.length)), dbl(k1));
+  let x = Z16; for (let i = 0; i < n - 1; i++) x = aes(key, xor(x, m.slice(i * 16, i * 16 + 16)));
+  return aes(key, xor(x, last));
+}
+function ccm(key, nonce, data, mic, open) {
+  const ctr = i => aes(key, cat([1], nonce, be(i, 2))), n = open ? data.length - mic : data.length;
+  if (n < 0) throw Error('message trop court');
+  const body = data.slice(0, n), out = body.map((b, i) => 0 | b);
+  for (let i = 0; i < n; i += 16) { const k = ctr(i / 16 + 1); for (let j = i; j < Math.min(n, i + 16); j++) out[j] = body[j] ^ k[j - i]; }
+  const plain = open ? out : body;
+  let x = aes(key, cat([(mic - 2) / 2 << 3 | 1], nonce, be(n, 2)));
+  for (let i = 0; i < n; i += 16) { const c = new Uint8Array(16); c.set(plain.slice(i, i + 16)); x = aes(key, xor(x, c)); }
+  const tag = xor(x, ctr(0)).slice(0, mic);
+  if (open && !eq(tag, data.slice(n))) throw Error('authentification refusée');
+  return open ? out : cat(out, tag);
+}
+const s1 = m => cmac(Z16, m), k1 = (n, salt, p) => cmac(cmac(salt, n), p);
+function k2(n) { const t = cmac(s1(asc('smk2')), n), a = cmac(t, Uint8Array.of(0, 1)), b = cmac(t, cat(a, [0, 2])), c = cmac(t, cat(b, [0, 3])); return { nid: a[15] & 127, enc: b, priv: c }; }
+const k3 = n => cmac(cmac(s1(asc('smk3')), n), asc('id64\x01')).slice(8);
+const k4 = n => cmac(cmac(s1(asc('smk4')), n), asc('id6\x01'))[15] & 63;
+const netKeys = k => ({ ...k2(k), id: k3(k), beacon: k1(k, s1(asc('nkbk')), asc('id128\x01')) });
+
+/* Couche réseau */
+const nNonce = (proxy, ctlttl, seq, src, iv) => cat([proxy ? 3 : 0, proxy ? 0 : ctlttl], be(seq, 3), be(src, 2), [0, 0], be(iv, 4));
+const pecb = (k, iv, body) => aes(k.priv, cat(new Uint8Array(5), be(iv, 4), body.slice(0, 7)));
+function encNet(k, { ctl = 0, ttl = 5, seq, src, dst, iv, pdu, proxy }) {
+  const h = (ctl ? 128 : 0) | ttl, body = ccm(k.enc, nNonce(proxy, h, seq, src, iv), cat(be(dst, 2), pdu), ctl ? 8 : 4);
+  return cat([(iv & 1) << 7 | k.nid], xor(cat([h], be(seq, 3), be(src, 2)), pecb(k, iv, body)), body);
+}
+function decNet(k, p, ivNow, proxy) {
+  if ((p[0] & 127) !== k.nid || p.length < 14) return null;
+  const iv = (ivNow & 1) === p[0] >> 7 ? ivNow : ivNow - 1; if (iv < 0) return null;
+  const body = p.slice(7), h = xor(p.slice(1, 7), pecb(k, iv, body)), ctl = h[0] >> 7, seq = num(h.slice(1, 4)), src = num(h.slice(4));
+  try { const m = ccm(k.enc, nNonce(proxy, h[0], seq, src, iv), body, ctl ? 8 : 4, true); return { ctl, ttl: h[0] & 127, seq, src, dst: num(m.slice(0, 2)), pdu: m.slice(2), iv }; } catch { return null; }
+}
+/* Couche transport */
+const aNonce = (dev, szmic, seq, src, dst, iv) => cat([dev ? 2 : 1, szmic ? 128 : 0], be(seq, 3), be(src, 2), be(dst, 2), be(iv, 4));
+const segment = (hdr, seq, u) => { const z = seq & 0x1fff, n = Math.ceil(u.length / 12) - 1; return Array.from({ length: n + 1 }, (_, o) => cat([128 | hdr], be(z << 10 | o << 5 | n, 3), u.slice(o * 12, o * 12 + 12))); };
+const segHead = p => { const v = num(p.slice(1, 4)); return { hdr: p[0] & 127, szmic: v >> 23, zero: v >> 10 & 0x1fff, o: v >> 5 & 31, n: v & 31, part: p.slice(4) }; };
+const segAck = (zero, mask) => cat([0], be((zero & 0x1fff) << 2, 2), be(mask, 4));
+
+/* Appairage : dérivations communes */
+function provKeys(secret, inputs, rP, rD) {
+  const salt = s1(inputs), ck = k1(secret, salt, asc('prck')), r = { salt, ck, conf: x => cmac(ck, cat(x, Z16)) };
+  if (rP && rD) { const ps = s1(cat(salt, rP, rD)); Object.assign(r, { sk: k1(secret, ps, asc('prsk')), nonce: k1(secret, ps, asc('prsn')).slice(3), dev: k1(secret, ps, asc('prdk')) }); }
+  return r;
+}
+async function ecdh() {
+  const c = { name: 'ECDH', namedCurve: 'P-256' }, kp = await crypto.subtle.generateKey(c, false, ['deriveBits']);
+  return { pub: new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)).slice(1),
+    secret: async peer => new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', cat([4], peer), c, false, []) }, kp.privateKey, 256)) };
+}
+/* Découpage GATT : 20 octets, taille acceptée partout */
+const frags = (type, d) => { if (d.length <= 19) return [cat([type], d)]; const o = []; for (let i = 0; i < d.length; i += 19) o.push(cat([(i === 0 ? 64 : i + 19 >= d.length ? 192 : 128) | type], d.slice(i, i + 19))); return o; };
+const joiner = cb => { let b = null, ty = -1; return v => { const s = v[0] >> 6, t = v[0] & 63, d = v.slice(1); if (s === 0) return cb(t, d); if (s === 1) { b = d; ty = t; return; } if (!b || ty !== t) { b = null; return; } b = cat(b, d); if (s === 3) { const x = b; b = null; cb(t, x); } }; };
+
+/* Commandes des lampes */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, Math.round(v)));
+const lq = (op, ...p) => cat([0x24, op, p.length, p.reduce((a, b) => a ^ b, 0)], p);
+const Cmd = {
+  on: () => lq(0x42, 0xfe, 0), off: () => lq(0x42, 0xfc, 0),
+  level: v => lq(0x42, 0, clamp(v, 0, 100)),
+  cct: (k, i, gm = 0) => { k = clamp(k, 1000, 20000); return lq(0x34, k >> 8, k & 255, clamp(i, 0, 100), (clamp(gm, -10, 10) + 10) * 5); },
+  hsi: (h, s, i) => { h = clamp(h, 0, 360); return lq(0x33, h >> 8, h & 255, clamp(s, 0, 100), clamp(i, 0, 100)); },
+  status: () => Uint8Array.of(0x24, 0x43), version: () => Uint8Array.of(0x24, 0x32), battery: () => Uint8Array.of(0x24, 0x31),
+};
+const VENDOR = '03f6:1000';
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const limit = (p, ms, m) => { let t; return Promise.race([p, new Promise((_, r) => t = setTimeout(() => r(Error(m)), ms))]).finally(() => clearTimeout(t)); };
+const ME = 1;
+
+/** Notre réseau : clés, compteur et lampes, communs à toutes les liaisons.
+ *  store : { load(): object|null, save(object) }. */
+class Net {
+  constructor(store) {
+    this.store = store;
+    this.s = this.read() || { net: hex(rnd(16)), app: hex(rnd(16)), iv: 0, seq: 0, top: 0, next: 2, nodes: [] };
+    this.s.seq = this.s.top; // après un rechargement, on repart au-dessus de tout numéro déjà émis
+    this.k = netKeys(unhex(this.s.net)); this.app = unhex(this.s.app); this.aid = k4(this.app);
+  }
+  read() { const d = this.store.load(); if (d && !d.nodes) { d.nodes = d.node ? [d.node] : []; delete d.node; } return d; } // ancien format : une seule lampe
+  save() { this.refresh(); this.store.save(this.s); } // jamais d'écriture à l'aveugle : un vieil onglet effacerait les lampes ajoutées ailleurs
+  forget(addr) { this.refresh(); this.s.nodes = this.s.nodes.filter(n => n.addr !== addr); (this.s.gone ||= []).push(addr); this.store.save(this.s); }
+  // Une autre page a pu avancer le compteur, ajouter ou retirer une lampe : on repart de ce qui est enregistré.
+  refresh() {
+    const d = this.read(), s = this.s; if (!d || d.net !== s.net) return;
+    if (d.iv > s.iv || d.iv === s.iv && d.top > s.top) { s.iv = d.iv; s.seq = s.top = d.top; }
+    for (const n of d.nodes) { const x = s.nodes.find(x => x.addr === n.addr); if (!x) s.nodes.push(n); else if (n.ok && !x.ok) Object.assign(x, n); }
+    s.gone = [...new Set([...(s.gone || []), ...(d.gone || [])])]; s.nodes = s.nodes.filter(n => !s.gone.includes(n.addr));
+    s.next = Math.max(s.next, d.next);
+  }
+  seq() {
+    const s = this.s;
+    if (s.seq >= s.top) { this.refresh(); s.top = s.seq + 64; this.store.save(s); }
+    if (s.seq > 0xfffff0) throw Error('compteur épuisé, réinitialise la lampe'); return s.seq++;
+  }
+}
+// Une seule liaison à la fois par lampe physique. Une tentative remplacée n'a plus le droit de couper la suivante.
+const owner = new WeakMap();
+// Abandonne toute tentative en cours sur cette lampe (sinon la fenêtre de choix de Chrome peut rester bloquée).
+const halt = device => { const c = owner.get(device); owner.delete(device); device.gatt.disconnect(); c?.end?.(); };
+/** Liaison avec une lampe. Le journal ne contient jamais de clé. */
+class Client {
+  constructor({ store, net, addr, log = () => {}, onState = () => {}, pause = 1 }) {
+    this.net = net || new Net(store); Object.assign(this, { log, onState, pause });
+    this.a = addr ?? (net ? null : this.s.nodes[0]?.addr ?? null);
+    this.gatt = null; this.waits = new Set(); this.q = Promise.resolve();
+  }
+  get s() { return this.net.s; }
+  get me() { return this.s.me || ME; } // adresse d'émetteur : une par appareil
+  get k() { return this.net.k; }
+  get app() { return this.net.app; }
+  get aid() { return this.net.aid; }
+  get node() { return this.s.nodes.find(n => n.addr === this.a) || null; }
+  get online() { return !!this.gatt?.on; }
+  save() { this.net.save(); }
+  seq() { return this.net.seq(); }
+  remove() { this.net.forget(this.a); this.a = null; }
+
+  /* Liaison GATT */
+  async open(device, svc, i, o, onPdu) {
+    let g; const c = { on: false }, mine = () => { if (owner.get(device) !== c) throw Error('tentative remplacée'); }, prev = owner.get(device);
+    owner.set(device, c); let step = 'connexion';
+    try {
+      if (prev) { prev.on = false; device.gatt.disconnect(); prev.end?.(); await sleep(600 * this.pause); mine(); }
+      g = await limit(device.gatt.connect(), 10000, 'connexion sans réponse'); mine(); this.reached = true; step = 'service';
+      const s = await limit(g.getPrimaryService(svc), 10000, 'service sans réponse');
+      step = 'caractéristiques';
+      const tx = await limit(s.getCharacteristic(i), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(o), 8000, 'caractéristique sans réponse'), j = joiner(onPdu); step = 'notifications';
+      const h = e => { const v = e.target.value; j(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
+      rx.addEventListener('characteristicvaluechanged', h);
+      const lost = () => { c.on = false; rx.removeEventListener('characteristicvaluechanged', h); device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) owner.delete(device); c.lost?.(); }; c.end = lost;
+      device.addEventListener('gattserverdisconnected', lost);
+      await limit(rx.startNotifications(), 8000, 'notifications refusées'); mine();
+      c.on = true;
+      c.write = async (t, d) => { for (const f of frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); await limit(tx.writeValueWithoutResponse(f), 4000, 'liaison bloquée'); } };
+      c.close = () => { c.on = false; device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } lost(); }; // fermer avant de prévenir : l'appelant peut se reconnecter aussitôt
+      return c;
+    } catch (e) { e.step = step; c.end?.(); if (!owner.get(device) || owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } throw e; }
+  }
+
+  /* Appairage */
+  async provision(device) {
+    const box = []; let wake; const push = (t, d) => { if (t === 3) { box.push(d); wake?.(); } };
+    const g = await this.open(device, 0x1827, 0x2adb, 0x2adc, push);
+    let dead = false; g.lost = () => { dead = true; wake?.(); };
+    const get = async (type, name) => {
+      const end = Date.now() + 10000;
+      while (!box.length) { if (dead) throw Error('lampe déconnectée pendant : ' + name); if (Date.now() > end) throw Error('pas de réponse : ' + name); await Promise.race([new Promise(r => wake = r), sleep(300)]); }
+      const m = box.shift(); if (m[0] === 9) throw Error('la lampe refuse l’appairage (code ' + m[1] + ')');
+      if (m[0] !== type) throw Error('réponse inattendue ' + m[0] + ' pendant : ' + name); return m.slice(1);
+    };
+    const put = (t, d) => g.write(3, cat([t], d));
+    try {
+      const inv = Uint8Array.of(0); await put(0, inv);
+      const cap = await get(1, 'capacités'); if (!(cap[2] & 1)) throw Error('chiffrement non pris en charge');
+      const start = new Uint8Array(5); await put(2, start);
+      const me = await ecdh(); await put(3, me.pub);
+      const peer = await get(3, 'clé publique'); if (eq(peer, me.pub)) throw Error('clé publique invalide');
+      const secret = await me.secret(peer), inputs = cat(inv, cap, start, me.pub, peer), a = provKeys(secret, inputs), rP = rnd(16);
+      await put(5, a.conf(rP)); const cD = await get(5, 'confirmation');
+      await put(6, rP); const rD = await get(6, 'vérification');
+      if (!eq(a.conf(rD), cD)) throw Error('vérification de la lampe échouée');
+      const f = provKeys(secret, inputs, rP, rD), addr = this.s.next;
+      // Clé enregistrée avant l'envoi : si la liaison tombe juste après, on pourra reprendre.
+      this.s.nodes.push({ name: device.name || 'Lampe', addr, els: cap[0], dev: hex(f.dev), ctl: addr, ok: false, sure: false }); this.a = addr; this.s.next = addr + Math.max(1, cap[0]); this.save();
+      await put(7, ccm(f.sk, f.nonce, cat(unhex(this.s.net), [0, 0, 0], be(this.s.iv, 4), be(addr, 2)), 8));
+      await get(8, 'fin d’appairage');
+      this.node.sure = true; this.save(); this.log('Appairage réussi.');
+    } finally { g.lost = null; if (g.on) g.close(); }
+  }
+
+  /* Connexion au réseau */
+  async connect(device, tries = 6) {
+    let err; this.net.refresh(); const t0 = Date.now();
+    // Au-delà de trois essais, on insiste au plus 40 s : après une coupure du Bluetooth, la lampe et le Mac mettent parfois du temps.
+    for (let n = 1; n <= tries && (n <= 3 || Date.now() < Math.max(t0 + 40000, this.until || 0)); n++) {
+      const t = Date.now(); if (n > 1) this.onTry?.(n);
+      try {
+        const g = await this.open(device, 0x1828, 0x2add, 0x2ade, (t, d) => this.recv(t, d));
+        this.gatt = g; this.segs = new Map(); this.done = new Map(); this.last = new Map(); this.acks = new Map();
+        g.lost = () => { if (this.gatt === g) this.gatt = null; for (const w of [...this.waits]) w.fail(Error('lampe déconnectée')); this.onState(); };
+        await sleep(400 * this.pause); // laisse arriver la balise réseau
+        try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2))); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
+        if (tries > 1) this.log(`Liaison ouverte en ${((Date.now() - t) / 1000).toFixed(1)} s, essai ${n}.`); this.onState(); return;
+      } catch (e) { err = e; this.log(`Connexion, essai ${n} : ${e.message} (${e.step || 'réseau'}, ${((Date.now() - t) / 1000).toFixed(1)} s)`); this.drop(); if (n < tries) await sleep(2000 * this.pause); }
+    }
+    throw err;
+  }
+  drop() { const g = this.gatt; this.gatt = null; if (g?.on) g.close(); this.onState(); }
+  wait(match, ms, what) {
+    let w; const p = new Promise((ok, fail) => { w = { match, ok, fail }; this.waits.add(w); });
+    p.catch(() => {}); const r = limit(p, ms, 'pas de réponse : ' + what).finally(() => this.waits.delete(w)); r.catch(() => {}); return r;
+  }
+  emit(m) { for (const w of [...this.waits]) { const r = w.match(m); if (r) { this.waits.delete(w); w.ok(r); return; } } }
+  async filter(p) {
+    const w = this.wait(m => m.proxy && m.pdu[0] === 3 && m, 3000, 'filtre');
+    await this.run(() => this.gatt.write(2, encNet(this.k, { ctl: 1, ttl: 0, seq: this.seq(), src: this.me, dst: 0, iv: this.s.iv, pdu: Uint8Array.from(p), proxy: true }))); return w;
+  }
+  run(f) { const p = this.q.then(() => { if (!this.online) throw Error('lampe déconnectée'); return f(); }); this.q = p.catch(() => {}); return p; }
+
+  /* Émission d'un message, segmenté au besoin */
+  send(dst, access, dev) {
+    return this.run(async () => {
+      const key = dev ? unhex(this.node.dev) : this.app, hdr = dev ? 0 : 64 | this.aid, iv = this.s.iv, seq = this.seq();
+      const u = ccm(key, aNonce(dev, 0, seq, this.me, dst, iv), access, 4), net = (s, pdu) => this.gatt.write(0, encNet(this.k, { ttl: this.ttl ?? 5, seq: s, src: this.me, dst, iv, pdu }));
+      if (u.length <= 15) return net(seq, cat([hdr], u));
+      const parts = segment(hdr, seq, u), full = 2 ** parts.length - 1, id = dst + ':' + (seq & 0x1fff), a = { mask: 0 }; this.acks.set(id, a);
+      try {
+        for (let t = 0; t < 4; t++) {
+          for (let i = 0; i < parts.length; i++) if (!(a.mask >> i & 1)) await net(t || i ? this.seq() : seq, parts[i]);
+          for (let w = 0; w < 30 && a.mask !== full; w++) { if (!this.online) throw Error('lampe déconnectée'); await sleep(50); }
+          if (a.mask === full) return;
+        }
+        throw Error('message non acquitté');
+      } finally { this.acks.delete(id); }
+    });
+  }
+
+  /* Réception */
+  recv(type, d) {
+    if (type === 1 && d[0] === 1 && d.length === 22 && eq(d.slice(2, 10), this.k.id) && eq(cmac(this.k.beacon, d.slice(1, 14)).slice(0, 8), d.slice(14))) {
+      const iv = num(d.slice(10, 14)) - (d[1] >> 1 & 1); // pendant une mise à jour, on émet encore avec l'ancien indice
+      if (iv > this.s.iv) { this.s.iv = iv; this.s.seq = this.s.top = 0; this.save(); this.log('Indice réseau mis à jour.'); }
+      return;
+    }
+    if (type !== 0 && type !== 2) return;
+    const m = decNet(this.k, d, this.s.iv, type === 2); if (!m) return;
+    if (type === 2) return this.emit({ proxy: true, pdu: m.pdu });
+    if (m.dst !== this.me) return;
+    if (m.ctl) { if (m.pdu[0] === 0) { const a = this.acks.get(m.src + ':' + (num(m.pdu.slice(1, 3)) >> 2 & 0x1fff)); if (a) a.mask |= num(m.pdu.slice(3, 7)); } return; }
+    if (m.pdu[0] >> 7) {
+      const h = segHead(m.pdu), id = m.src + ':' + h.zero;
+      const ack = () => this.run(() => this.gatt.write(0, encNet(this.k, { ctl: 1, seq: this.seq(), src: this.me, dst: m.src, iv: this.s.iv, pdu: segAck(h.zero, 2 ** (h.n + 1) - 1) }))).catch(() => {});
+      if (this.done.has(id)) return void ack();
+      const b = this.segs.get(id) || {}; this.segs.set(id, b); b[h.o] = h.part;
+      if (Object.keys(b).length <= h.n) return;
+      this.segs.delete(id); this.done.set(id, 1); ack();
+      let sq = (m.seq & ~0x1fff) | h.zero; if (sq > m.seq) sq -= 0x2000;
+      return this.access(m, sq, h.hdr, h.szmic, cat(...Array.from({ length: h.n + 1 }, (_, i) => b[i])));
+    }
+    if (m.seq <= (this.last.get(m.src) ?? -1)) return; this.last.set(m.src, m.seq);
+    this.access(m, m.seq, m.pdu[0], 0, m.pdu.slice(1));
+  }
+  access(m, seq, hdr, szmic, u) {
+    const dev = !(hdr & 64), o = this.node; if (!o || m.src < o.addr || m.src >= o.addr + Math.max(1, o.els)) return;
+    try { const p = ccm(dev ? unhex(this.node.dev) : this.app, aNonce(dev, szmic, seq, m.src, m.dst, m.iv), u, szmic ? 8 : 4, true); if (!dev && p[0] === 0x24 && p[1] === 0x39) { this.okAt = performance.now(); if (p[3]) this.log('Ordre refusé par la lampe : ' + hex(p)); return; } // accusé de réception d'un ordre
+      if (!dev && !(p[1] === 0x32 && this.told)) { this.log('Lampe → ' + hex(p)); if (p[1] === 0x32) this.told = true; } this.emit({ src: m.src, dev, p }); } catch { this.log('Message illisible reçu de la lampe.'); }
+  }
+  async ask(dst, msg, dev, match, what, ms = 6000, tries = 3) {
+    let err;
+    for (let t = 0; t < tries; t++) { const w = this.wait(m => !m.proxy && m.src === dst && m.dev === !!dev && match(m.p), ms, what); try { await this.send(dst, msg, dev); return await w; } catch (e) { err = e; if (!this.online) break; } }
+    throw err;
+  }
+
+  /* Configuration : modèles, clé d'application, liaison */
+  async configure() {
+    const n = this.node, op = (a, b) => p => p[0] === a && (b === undefined || p[1] === b) && p;
+    const c = (await this.ask(n.addr, Uint8Array.of(0x80, 8, 0), true, op(2), 'composition')).slice(1);
+    const le = i => c[i] | c[i + 1] << 8, h4 = v => v.toString(16).padStart(4, '0'), els = [];
+    for (let i = 11; i + 4 <= c.length;) { const s = c[i + 2], v = c[i + 3]; i += 4; const e = { sig: [], ven: [] }; for (let j = 0; j < s; j++, i += 2) e.sig.push(h4(le(i))); for (let j = 0; j < v; j++, i += 4) e.ven.push(h4(le(i)) + ':' + h4(le(i + 2))); els.push(e); }
+    this.log(`Fabricant ${h4(le(1))}, produit ${h4(le(3))}, version ${h4(le(5))}`); els.forEach((e, i) => this.log(`Élément ${i} : standard ${e.sig.join(' ') || '-'} ; constructeur ${e.ven.join(' ') || '-'}`));
+    n.sure = true;
+    let r = await this.ask(n.addr, cat([0, 0, 0, 0], this.app), true, op(0x80, 3), 'clé d’application'); if (r[2]) throw Error('clé d’application refusée (code ' + r[2] + ')');
+    let at = els.findIndex(e => e.ven.includes(VENDOR)); const known = at >= 0; if (!known) at = Math.max(0, els.findIndex(e => e.ven.length));
+    const list = known ? [VENDOR] : els[at]?.ven || []; if (!known) this.log('Modèle de commande habituel absent : essai avec ' + (list.join(' ') || 'aucun'));
+    n.ctl = n.addr + at; let bound = 0;
+    for (const m of list) { const [cid, id] = m.split(':').map(x => parseInt(x, 16)); r = await this.ask(n.addr, cat([0x80, 0x3d, n.ctl & 255, n.ctl >> 8, 0, 0, cid & 255, cid >> 8, id & 255, id >> 8]), true, op(0x80, 0x3e), 'liaison'); if (r[2]) this.log(`Liaison ${m} refusée (code ${r[2]})`); else bound++; }
+    if (!bound) throw Error('aucun modèle de commande utilisable');
+    n.ok = true; this.save(); this.log('Lampe configurée.');
+  }
+  cmd(p) { return this.send(this.node.ctl, p, false); }
+  async read(p) { return (await this.ask(this.node.ctl, p, false, r => r[0] === 0x24 && r, 'lecture', 2500)).slice(1); }
+  async forget() { await this.ask(this.node.addr, Uint8Array.of(0x80, 0x49), true, p => p[0] === 0x80 && p[1] === 0x4a && p, 'libération'); this.remove(); this.drop(); }
+  async check(ms = 4000, tries = 2) { await this.ask(this.node.addr, Uint8Array.of(0x80, 8, 0), true, p => p[0] === 2 && p, 'identité', ms, tries); }
+  // Ouvre la liaison et cherche laquelle de nos lampes est au bout. D'abord sans relais (TTL 0) : seule la lampe reliée peut répondre.
+  async find(device, addrs, tries) {
+    this.reached = false; await this.connect(device, tries);
+    try { for (const t of [0, 5]) for (const a of addrs) { this.a = a; this.ttl = t; try { await this.check(2500, 1); return a; } catch (e) { if (!this.online) throw e; } } } finally { this.ttl = 5; }
+    this.a = null; return null;
+  }
+  // Signe de vie : la version (la RC 100C y répond), sinon le TTL, sinon la composition. On garde la question qui marche.
+  async ping() {
+    const n = this.node.addr, ways = {
+      version: () => this.ask(this.node.ctl, Cmd.version(), false, r => r[0] === 0x24 && r, 'présence', 2500, 1),
+      ttl: () => this.ask(n, Uint8Array.of(0x80, 0x0c), true, p => p[0] === 0x80 && p[1] === 0x0e && p, 'présence', 2500, 1),
+      composition: () => this.check(4000, 1) };
+    let err; for (const m of this.how ? [this.how] : Object.keys(ways)) try { await ways[m](); this.how = m; return; } catch (e) { err = e; if (!this.online) break; }
+    throw err;
+  }
+  async model() { const m = String.fromCharCode(...await this.read(Cmd.version())).match(/([A-Za-z0-9][A-Za-z0-9 +.-]*)\w*?_V([\w.]+)\W*$/); return m && { name: m[1].trim(), ver: m[2] }; }
+  forgetLocal() { this.remove(); this.drop(); }
+}
+return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Net, Client, halt, sleep, rnd };
+})();

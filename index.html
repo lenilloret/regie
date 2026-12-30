@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>Régie lumière</title>
+<link rel="manifest" href="app.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-180.png"><meta name="theme-color" content="#1a0a10"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--ch:#b0274a;--ch2:#d0466a;--ink:#fff;--dim:#d9c6cc;--glass:rgba(38,17,24,.6);--key:rgba(255,255,255,.12);--key2:rgba(255,255,255,.2)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(90% 80% at 30% 45%,#3b1420,#1a0a10 60%,#0b0507);color:var(--ink);color-scheme:dark;font:500 16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 372px;gap:10px 12px;--p:12px;padding:max(var(--p),env(safe-area-inset-top,0px)) max(var(--p),env(safe-area-inset-right,0px)) max(var(--p),env(safe-area-inset-bottom,0px)) max(var(--p),env(safe-area-inset-left,0px));overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
+input{-webkit-user-select:text;user-select:text}
+h1,h2{font-weight:700;letter-spacing:-.02em;margin:0}
+button,input,select{font:inherit;color:inherit}
+header,aside,footer,dialog,#note{background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 38%),var(--glass);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 1px 0 0 rgba(255,255,255,.12),inset -1px -1px 0 rgba(255,255,255,.1),0 14px 36px rgba(0,0,0,.4)}
+header,aside,footer{position:relative;z-index:2;border-radius:28px}
+button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--key);box-shadow:inset 0 1px 0 rgba(255,255,255,.2);cursor:pointer;touch-action:manipulation;white-space:nowrap}
+@media(hover:hover){button:hover{background:var(--key2)}}
+/* Au doigt : on glisse n'importe où sur la ligne, la valeur part de là où elle est, sans sauter. */
+.tact .f,.tact .gm{touch-action:pan-y}.tact .f input,.tact .gm input{pointer-events:none}
+button[aria-pressed=true],button.main{background:linear-gradient(180deg,var(--ch2),var(--ch) 45%);background-color:var(--ch);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 14px rgba(176,39,74,.4)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+/* Une seule ligne en haut : projet et état, affichage, choix rapide, retour en arrière, lampes. */
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 20px}header>*{flex:none}
+#titre{flex:1 1 0;min-width:156px;position:relative}
+header h1{font-size:20px;line-height:26px}
+header p{margin:0;color:var(--dim);font-size:13px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#vue{padding:2px;gap:2px}#vue button{padding:0 18px}
+header svg{display:block;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#undo{width:44px;padding:0;display:grid;place-items:center}
+#vue svg,#find[hidden]{display:none}#regl{width:44px;padding:0;display:grid;place-items:center}
+#outils{position:absolute;z-index:2;right:0;top:0;display:flex;flex-direction:column;gap:6px}#outils.ligne{flex-direction:row-reverse}#outils button{width:44px;padding:0;display:grid;place-items:center;background:rgba(60,30,40,.85)}#outils svg{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#outils #taille{display:none}#outils #tout[hidden],body:not(.modif) #fini{display:none}
+/* page Décor : le plan prend tout l'écran, les commandes de jeu s'effacent */
+body.modif.modif.modif{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.modif.modif aside,.modif footer,.modif #vue,.modif header #sel,.modif #find,.modif #regl{display:none}
+.modif #plan{grid-column:1;grid-row:2}.modif header{grid-column:1}
+#menu{position:fixed;inset:0;z-index:9}#menu[hidden]{display:none}#menu>div{position:absolute;width:min(330px,calc(100vw - 24px));padding:8px;border-radius:28px;background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 38%),rgba(46,20,29,.86);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 14px 36px rgba(0,0,0,.5)}
+#menu button{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:6px 14px;text-align:left;background:none;box-shadow:none;white-space:normal}#menu button:active{background:var(--key2)}#menu b,#menu small{display:block}#menu small{color:var(--dim);font-size:13px;line-height:17px}#menu svg{flex:none;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#fade{width:88px;text-overflow:ellipsis}
+/* Modifier le plan : les objets bougent, tournent et s'étirent ; en jeu, ils sont verrouillés. */
+#atelier{position:absolute;z-index:2;left:0;right:0;bottom:0;display:none;gap:8px;align-items:center;padding:6px;border-radius:28px;background:rgba(38,17,24,.92);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}.modif #atelier{display:flex}
+#atelier>div{flex:1;display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;border-radius:22px}#atelier>div>*{flex:none}#atelier b{padding:0 4px 0 12px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:600px){#atelier>div{flex-wrap:wrap;overflow:visible}#atelier button{padding:0 11px;font-size:15px}}
+#decor{pointer-events:none}.modif #decor{pointer-events:auto;cursor:grab}.modif #faisceaux{opacity:.5}.obj .c{stroke:#14080c;stroke-width:1;vector-effect:non-scaling-stroke}.obj.on .c{stroke:#fff;stroke-width:3}.obj text{fill:#fff;font-size:12px;text-anchor:middle;paint-order:stroke;stroke:#14080c;stroke-width:3.5px;stroke-linejoin:round}
+.tour{cursor:grab;outline:none}.tour line{stroke:#fff;stroke-width:2;stroke-dasharray:3 4;opacity:.8}.tour .p{fill:#fff;stroke:#14080c;stroke-width:2}.tour path{fill:none;stroke:#14080c;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.tour path{vector-effect:non-scaling-stroke}#torche{cursor:ew-resize}#torche text{fill:#fff;font-size:16px;font-weight:700;text-anchor:middle;paint-order:stroke;stroke:#14080c;stroke-width:4px;stroke-linejoin:round}.tour:focus-visible .p{stroke:var(--ch2);stroke-width:4}
+#liste{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;display:none;border-radius:24px;padding-bottom:8px}
+.liste #liste{display:block}.liste #svg,.liste #outils{visibility:hidden}
+.sec{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 6px 14px;font-size:15px;color:var(--dim)}.sec h2{font-size:17px;color:var(--ink)}.sec button{min-height:44px;background:none;box-shadow:none;color:#ffb3c4;padding:0 10px}
+/* Une ligne = une lampe : la barre de fond est son intensité, on la glisse au doigt. */
+.ln{position:relative;display:flex;align-items:center;min-height:60px;margin-bottom:6px;border-radius:22px;overflow:hidden;background:rgba(50,24,33,.86);box-shadow:inset 0 1px 0 rgba(255,255,255,.16);touch-action:pan-y;cursor:ew-resize}
+.ln::before{content:"";position:absolute;inset:0;width:var(--i,0%);background:linear-gradient(90deg,rgba(255,255,255,.05),rgba(255,255,255,.17))}
+.ln.on{box-shadow:inset 0 0 0 2px #fff}.ln>*{position:relative}.ln button{background:none;box-shadow:none;min-height:60px;border-radius:0}
+.ln .ck{width:54px;padding:0;display:grid;place-items:center}.ck i{width:28px;height:28px;border-radius:50%;background:var(--c,#4a2a34);box-shadow:inset 0 0 0 2px rgba(255,255,255,.55);display:grid;place-items:center;font:700 16px/1 system-ui;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000}.ln.on .ck i{box-shadow:0 0 0 2px #1a0a10,0 0 0 4px #fff}.ln.on .ck i::after{content:"✓"}
+.ln .nm{flex:1;text-align:left;padding:0}.nm b,.nm span{display:block;overflow:hidden;text-overflow:ellipsis}.nm b{font-size:17px;font-weight:650}.nm span{font-size:13px;color:var(--dim)}
+.ln output{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;padding:0 4px;white-space:nowrap}.ln output.txt{font-size:14px;color:var(--dim)}
+.ln .pw{width:52px;padding:0;display:grid;place-items:center}.pw svg{width:36px;height:36px;padding:8px;border-radius:50%;background:rgba(255,255,255,.14);fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round}.pw[aria-pressed=true] svg{background:var(--ch)}.ln .pw[aria-pressed=true]{background:none;box-shadow:none}
+.ln .mo{width:44px;padding:0;font-size:20px;letter-spacing:1px}
+.hd .x{display:none;width:44px;padding:0}
+aside .modes{position:sticky;bottom:0;z-index:1;background:#1c0c12}
+.liste #sel{display:none}
+#plan{position:relative;grid-column:1;grid-row:2}aside{grid-column:2;grid-row:2}
+#svg{position:fixed;inset:0;width:100%;height:100%;z-index:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.lamp{cursor:pointer;outline:none}.modif .lamp{cursor:grab}.lamp:focus-visible{outline:none}.lamp:focus-visible .ring{stroke-width:5;opacity:1}
+.lamp text{font-size:14px;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:#14080c;stroke-width:4px;stroke-linejoin:round}
+.lamp .v{font-size:13px;fill:var(--dim)}.petit .lamp text{font-size:12px;stroke-width:3.5px}.nain .lamp text{font-size:11px;stroke-width:3px}
+header #sel{flex:0 1 auto;max-width:46%}#sel{display:flex;gap:6px;border-radius:22px;overflow-x:auto;scrollbar-width:none}
+#sel button{flex:none}
+aside{overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px;scrollbar-width:none}
+aside h2{font-size:28px;line-height:1.1}
+.sub{color:var(--dim);font-size:14px;margin:2px 0 0}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>button{flex:1 1 auto;padding:0 12px}
+.k{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.k>button{padding:0;font-size:15px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:rgba(0,0,0,.34);padding:4px;border-radius:26px;box-shadow:inset 0 1px 4px rgba(0,0,0,.4)}
+.seg button:not([aria-pressed=true]){background:none;box-shadow:none}
+.f label{display:flex;justify-content:space-between;align-items:baseline;color:var(--dim)}
+.f output{color:var(--ink);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.f.big output{font-size:46px;font-weight:700;line-height:1;letter-spacing:-.03em}
+input[type=range]{--t:linear-gradient(90deg,var(--ch2) var(--v,0%),rgba(255,255,255,.2) var(--v,0%));-webkit-appearance:none;appearance:none;display:block;width:100%;height:44px;margin:4px 0 0;background:none;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:var(--t);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)}
+input[type=range]::-moz-range-track{height:14px;border-radius:7px;background:var(--t)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:42px;height:28px;margin-top:-7px;border-radius:14px;background:linear-gradient(180deg,#fff,#eddfe3);box-shadow:0 0 0 1px rgba(0,0,0,.18),0 3px 10px rgba(0,0,0,.45)}
+input[type=range]::-moz-range-thumb{width:42px;height:28px;border:0;border-radius:14px;background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.45)}
+footer{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto 210px auto;align-items:center;gap:16px;padding:10px 12px;border-radius:34px}
+#haut{display:flex;gap:8px;align-items:center}
+#scenes{flex:1;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;border-radius:24px}#scenes button{flex:none;min-height:48px;border-radius:24px}
+select{-webkit-appearance:none;appearance:none;min-height:44px;background:rgba(70,40,50,.9) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center;border:0;border-radius:22px;padding:0 30px 0 14px}
+.gm label{display:flex;justify-content:space-between;font-size:14px;color:var(--dim)}.gm b{color:var(--ink)}
+.gm input{height:32px;margin:0}
+#bo{background:#000;box-shadow:inset 0 0 0 2px #fff;min-height:48px;min-width:112px;border-radius:24px;font-weight:700}
+#bo[aria-pressed=true]{background:#fff;color:#000}
+dialog{width:min(460px,calc(100vw - 32px));max-height:85vh;overflow:auto;border:0;border-radius:32px;padding:24px;color:var(--ink);--glass:rgba(46,20,29,.8)}
+dialog::backdrop{background:rgba(8,3,5,.5)}
+dialog h2{font-size:26px;margin-bottom:8px}
+dialog input{width:100%;min-height:48px;margin:6px 0 16px;padding:0 16px;border:0;border-radius:24px;background:rgba(0,0,0,.4);box-shadow:inset 0 0 0 1px rgba(255,255,255,.4);font-size:16px}
+/* Rien de choisi : pas de panneau, le plan ou la liste prend toute la place. */
+body.rien.rien.rien{grid-template-rows:auto minmax(0,1fr) auto}.rien.rien.rien aside,.rien #outils #taille{display:none}.rien #plan,.rien header{grid-column:1/-1}.rien #plan{grid-row:2}
+.vig{flex:none;width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.07)}.vig .e{fill:#ffe3c2}
+.puces{outline:none;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.puces button{flex:none;padding:0 13px;font-size:15px}
+.lamp-at{flex:1;min-width:0;display:grid!important;gap:6px}.lamp-at .l1{display:flex;gap:8px;align-items:center;min-height:44px}.lamp-at .l1 .sub{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lamp-at .l1 button{flex:none}.lamp-at i{font-style:normal}@media(max-width:600px){.lamp-at i{display:none}.lamp-at .l1{gap:6px}.lamp-at .l1 b{flex:none}.lamp-at .l1{overflow-x:auto;scrollbar-width:none}.lamp-at .l1 .sub,.lamp-at.ouvert .l1{display:none}}
+.dos{display:inline-flex;align-items:center;gap:6px}.dos.dos b,#atelier .dos b{padding:0;font-weight:600;color:var(--ink);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dos span{opacity:.7;font-size:19px;line-height:1;margin-top:-2px}.dos.ret{background:rgba(255,255,255,.2);position:sticky;left:0;z-index:1;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}.pt{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:7px;vertical-align:-2px;box-shadow:0 0 0 1px rgba(255,255,255,.35)}#infoF{padding:0 12px 4px}
+.modes{display:flex;gap:8px;align-items:center;border-radius:26px}.modes .seg{flex:1;min-width:0}.dif{flex:none;padding:0 13px;display:inline-flex;align-items:center;gap:6px}.dif span{opacity:.7;font-size:19px;line-height:1;margin-top:-2px}.dif.on::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ch2,#ff6b8d)}
+.modes .seg button{padding:0 4px}.diff .puces button{padding:0 11px}#infoF{white-space:pre-line}.pd{margin-left:7px;font-size:13px;color:var(--dim);font-weight:400}[aria-pressed=true] .pd{color:inherit}.fin{display:grid;grid-template-columns:auto minmax(0,1fr) 76px;gap:12px;align-items:center}.fin label{display:contents;font-size:14px}.fin label span{order:0;color:var(--dim);font-size:14px}.fin input{order:1}.fin output{order:2;font-size:14px!important;text-align:right}.diff #infoF{padding:0}.diff .puces{flex-wrap:wrap;overflow:visible}.diff .dos.ret{position:static}.diff i{display:inline!important}.lamp-at.diff{flex:none;align-content:start;gap:12px}.lamp-at.diff .puces{align-items:flex-start;align-content:flex-start}.lamp-at.diff .reg{padding:0;min-width:0;width:100%}.lamp-at.diff .l2{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.diff .dos b{max-width:170px}
+.lamp-at .l2{display:flex;gap:14px;align-items:center;min-width:0}.lamp-at .reg{display:flex;gap:16px;flex:1;padding:0 12px;min-width:220px}.lamp-at .reg label{flex:1;font-size:14px;color:var(--dim);line-height:18px}.lamp-at .reg output{float:right;color:var(--ink)}.lamp-at .reg input{height:30px;margin:0}
+@media(max-width:900px){.lamp-at .l2{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}}
+.defile{outline:none;max-height:min(46vh,420px);overflow-y:auto;overscroll-behavior:contain;margin-top:12px}
+.hit{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid rgba(255,255,255,.16)}.hit>div{flex:1}
+/* La marge vit à côté du Général : c'est ce qu'il reste à monter. */
+#marge{flex:none;min-height:44px;max-width:150px;padding:0 14px;background:rgba(0,0,0,.34);font-size:12px;line-height:15px;color:var(--dim);text-align:center}#marge b,#marge .mw{display:block;overflow:hidden;text-overflow:ellipsis}#marge b{color:#fff;font-size:15px;line-height:18px;font-variant-numeric:tabular-nums}#marge .m1{display:none}
+.grand{font-size:46px;font-weight:700;line-height:1.1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.hit>b{font-variant-numeric:tabular-nums}
+.optique{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0}.optique b{font-size:22px}
+#note{position:absolute;z-index:3;left:50%;bottom:64px;transform:translateX(-50%);border-radius:24px;padding:12px 20px;opacity:0;transition:opacity .2s;pointer-events:none;width:max-content;max-width:90%;text-align:center}
+#note.on{opacity:1}.modif #note{bottom:auto;top:8px;max-width:calc(100% - 124px)}
+#proj{display:block;min-height:26px;line-height:26px;padding:0;text-align:left;background:none!important;box-shadow:none;font-weight:700;letter-spacing:-.02em;max-width:100%;overflow:hidden;text-overflow:ellipsis}#proj::before{content:"";position:absolute;inset:-6px 0}#proj::after{content:"";display:inline-block;width:7px;height:7px;margin:0 2px 4px 10px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.hd{display:flex;align-items:flex-start;gap:12px}.hd>div{flex:1}.hd h2,.hd .sub{overflow-wrap:anywhere}.hd button{flex:none}
+.steps{display:grid;grid-template-columns:1fr 1fr 1.15fr 1fr 1fr;gap:6px}.steps button{padding:0;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.steps .unit{background:rgba(0,0,0,.34);display:grid;align-content:center;font-size:13px;line-height:18px;color:var(--dim)}.unit b{color:#fff}
+.f small{display:block;font-size:13px}
+.cats button{padding:0 2px;font-size:15px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chips button{width:48px;padding:0}.chips button[aria-pressed=true]{outline:3px solid #fff;outline-offset:2px}
+.tight{padding:0 14px}
+/* iPhone, iPad debout et fenêtre étroite : plan en haut, réglages dessous */
+@media(max-width:760px),(orientation:portrait) and (max-width:1100px){
+body{grid-template:auto 44% minmax(0,1fr) auto/minmax(0,1fr);gap:8px;--p:8px}
+body.mini{grid-template-rows:auto 27% minmax(0,1fr) auto}
+body.liste{grid-template-rows:auto minmax(150px,1fr) fit-content(58%) auto}body.liste aside{max-height:100%}
+aside{grid-column:1;grid-row:3}#outils #taille{display:grid}.modif #outils #taille{display:none}
+body.liste.vide{grid-template-rows:auto minmax(0,1fr) auto}.liste.vide aside{display:none}.liste .hd .x{display:block}
+footer{grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;padding:8px 10px;border-radius:28px}
+#haut{grid-column:1/-1}#scenes button{min-height:44px}
+}
+/* iPhone, debout ou couché */
+@media(max-width:600px),(max-height:520px){
+body{gap:6px;--p:8px}
+header{gap:6px;padding:4px 4px 4px 18px}#titre{min-width:0}#marge .mb{display:none}
+header h1{font-size:18px}header p{font-size:12.5px;line-height:16px}
+#vue button{width:44px;padding:0;display:grid;place-items:center}#vue svg{display:block}#vue span{display:none}
+#find{padding:0 13px}header:has(#find:not([hidden])) #undo{display:none}
+aside{gap:7px;padding:10px 14px;border-radius:26px}aside h2{font-size:20px}.hd{align-items:center}.hd .sub{margin:0;font-size:13px;line-height:16px}.f.big output{font-size:32px}.f.big label{align-items:center}
+.f input[type=range]{height:32px;margin:0}.f small{font-size:12px;line-height:14px}.f label{line-height:20px}.f output{font-size:18px}aside .modes{padding:2px;bottom:-8px}
+#marge{max-width:118px;padding:0 8px;font-size:11px}#marge b{font-size:14px}
+#sel{display:none}
+#fadebox{position:relative}#fadebox label{position:absolute;left:14px;top:4px;font-size:11px;line-height:14px;margin:0;pointer-events:none}#fadebox select{min-height:48px;padding:15px 28px 0 14px;border-radius:24px}
+#bo{min-width:84px}
+dialog{padding:20px;border-radius:28px}
+}
+/* Plan réduit : tous les réglages du blanc tiennent sans défiler. Agrandi : il prend toute la place, pour déplacer les lampes. */
+@media(max-width:600px){body{grid-template-rows:auto minmax(0,1fr) auto;padding-bottom:max(var(--p),calc(env(safe-area-inset-bottom,0px) - 14px))}body:not(.mini):not(.liste) aside{display:none}
+body.mini{grid-template-rows:auto minmax(112px,1fr) fit-content(66%) auto}body.mini aside{max-height:100%}
+body.liste{grid-template-rows:auto minmax(128px,1fr) fit-content(66%) auto}}
+@media(max-width:600px) and (max-height:720px){body.mini{grid-template-rows:auto 112px minmax(0,1fr) auto}body.liste{grid-template-rows:auto 128px minmax(0,1fr) auto}}
+/* iPhone couché : réglages sur toute la hauteur à droite, scènes en bas */
+@media(max-height:520px) and (min-width:560px){
+body,body.mini,body.liste,body.liste.vide{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) min(350px,46%)}
+header{grid-column:1}#plan{grid-column:1;grid-row:2}aside,.liste.vide aside{display:flex;grid-column:2;grid-row:1/3}#outils #taille,.liste .hd .x{display:none}
+footer{grid-column:1/-1;grid-row:3;grid-template-columns:minmax(0,1fr) auto 150px auto;gap:12px;padding:5px 8px}#haut{grid-column:auto}
+aside{gap:8px;padding:12px 14px}dialog{max-height:calc(100vh - 24px)}
+}
+
+@media(prefers-reduced-transparency:reduce){:root{--glass:#2a131b}header,aside,footer,dialog,#note{-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><div id="titre"><h1><button id="proj" title="Projets">Régie lumière</button></h1><p id="net">Lampes simulées</p></div>
+<div id="vue" class="seg" role="group" aria-label="Affichage"><button data-v="liste" aria-label="Lampes" title="Lampes"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M8 5h11M8 11h11M8 17h11M3 5h.01M3 11h.01M3 17h.01"/></svg><span>Lampes</span></button><button data-v="plan" aria-label="Plan" title="Plan"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M2.5 5.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2zM8 3.500v13M14 5.500v13"/></svg><span>Plan</span></button></div><div id="sel"></div>
+<button id="undo" disabled aria-label="Revenir en arrière" title="Revenir en arrière"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M8 4L3.500 8.500 8 13M4 8.500h9a5 5 0 0 1 0 10H9"/></svg></button><button id="find" class="main" hidden>Reconnecter</button><button id="regl" aria-label="Réglages" title="Réglages" aria-haspopup="menu"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 6h8M17 6h2M3 16h2M11 16h8"/><circle cx="14" cy="6" r="2.700"/><circle cx="8" cy="16" r="2.700"/></svg></button><button id="fini" class="main">Terminé</button></header>
+<div id="menu" hidden><div role="menu" tabindex="-1" style="outline:none"><button role="menuitem" data-r="lampes"><svg width="26" height="26" viewBox="0 0 22 22"><path d="M8 16.500h6M9 19.500h4M8 16.500c0-2.500-3-3.700-3-7.500a6 6 0 0 1 12 0c0 3.800-3 5-3 7.500"/></svg><span><b>Mes lampes</b><small>Connecter une nouvelle lampe</small></span></button><button role="menuitem" data-r="decor"><svg width="26" height="26" viewBox="0 0 22 22"><path d="M2.500 4h17M5 12a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2H5zM3 12v5h16v-5M5 17v2M17 17v2"/></svg><span><b>Décor</b><small>Diffuseurs, caméra, personnages, meubles</small></span></button><button role="menuitem" data-r="feu"><svg width="26" height="26" viewBox="0 0 22 22"><path d="M4 2.500h10l4 4v13H4zM13.500 2.500v4.500H18M7 15l3-5 5 5zM8.500 8.500l1.500 1.500"/></svg><span><b>Nouveau plan de feu</b><small>Préparer un tournage avec le catalogue</small></span></button></div></div>
+<main id="plan"><svg id="svg" role="group" aria-label="Plan de feu"></svg><div id="liste" aria-label="Toutes les lampes"></div><div id="outils"><button id="taille"></button><button id="tout" aria-label="Tout voir" title="Tout voir" hidden><svg width="20" height="20" viewBox="0 0 20 20"><path d="M2 6V2h4M14 2h4v4M18 14v4h-4M6 18H2v-4"/><circle cx="10" cy="10" r="2.500"/></svg></button></div><div id="atelier"></div><div id="note" role="status"></div></main>
+<aside id="panel" aria-label="Réglages"></aside>
+<footer><div id="haut"><div id="scenes"></div><button id="marge" title="Marge de toutes les lampes"></button></div>
+<div id="fadebox"><label class="sub" for="fade">Fondu </label><select id="fade"><option value="0">Sec</option><option value="1">1 s</option><option value="3" selected>3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="x">Personnalisé…</option></select></div>
+<div class="gm"><label for="gm">Général <b id="gmv">100 %</b></label><input id="gm" type="range" min="0" max="100" value="100"></div>
+<button id="bo" aria-pressed="false">Noir</button></footer>
+<dialog id="dlg"></dialog>
+<script src="mesh.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='regie-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// k: plage de température, c: couleur, g: vert/magenta, t: tube
+const L=(id,name,brand,model,x,y,k,c,g,t,s)=>({id,name,brand,model,x,y,k,c,g,t,on:true,mode:'cct',i:50,ct:5600,gm:0,h:0,s:100,fx:'feu',sp:50,dp:100,...s});
+const base=()=>({gm:100,bo:false,sel:['key'],scene:null,
+lamps:[
+ L('key','Face','SmallRig','RC 120B',.24,.68,[2700,6500],0,0,0,{i:70,ct:4300}),
+ L('fill','Débouchage','amaran','150c',.77,.7,[2500,7500],1,1,0,{i:25,ct:5600}),
+ L('back','Contre','Aputure','MC',.74,.27,[3200,6500],1,1,0,{i:85,ct:3200}),
+ L('bg1','Fond jardin','Nanlite','PavoTube II 6C',.17,.3,[2700,7500],1,1,1,{mode:'hsi',i:60,h:212,s:85}),
+ L('bg2','Fond cour','Godox','TL60',.9,.46,[2700,6500],1,1,1,{mode:'hsi',i:55,h:18,s:90})],
+groups:[{n:'Visage',ids:['key','fill']},{n:'Fonds',ids:['bg1','bg2']}],scenes:[]});
+// Catalogue : marque, modèle, kelvins, couleur, vert/magenta, forme, watts, longueur (tubes, en cm). Une lampe du catalogue se règle sans rien envoyer.
+// Catalogue : marque, forme, plage de blanc, couleur, vert/magenta, puis « modèle:watts:longueur en cm ». Puissances indicatives.
+const B65=[2700,6500],B75=[2700,7500],JOUR=[5600,5600],TUNG=[3200,3200],LARGE=[2000,10000],CAT=[
+ ['SmallRig','cob',B65,0,0,'RC 60B:60|RC 100B:100|RC 120B:120|RC 220B:220|RC 220B Pro:220|RC 350B:350|RC 450B:450'],
+ ['SmallRig','cob',[2700,10000],1,1,'RC 100C:100'],['SmallRig','cob',[2500,10000],1,1,'RC 220C:220'],
+ ['SmallRig','cob',JOUR,0,0,'RC 120D:120|RC 220D:220|RC 220D Pro:220|RC 350D:350|RC 450D:450'],
+ ['SmallRig','poche',[2500,8500],1,1,'RM75:5|RM120:5'],
+ ['Aputure','cob',[2500,10000],0,1,'STORM 400x:400|STORM 700x:700|STORM 1200x:1200|STORM XT26:2600|STORM XT52:5200'],
+ ['Aputure','cob',[1800,20000],1,1,'STORM 80c:80|STORM 1000c:1000'],['Aputure','cob',[2300,10000],1,1,'LS 600c Pro:600|LS 600c Pro II:600'],
+ ['Aputure','cob',B65,0,0,'LS 60x:60|LS 300x:300|LS 600x Pro:600'],['Aputure','cob',JOUR,0,0,'LS 60d:60|LS 120d II:120|LS 300d II:300|LS 600d:600|LS 600d Pro:600|LS 1200d Pro:1200'],
+ ['Aputure','panneau',LARGE,1,1,'NOVA P300c:300|NOVA P600c:600|NOVA II 2x1:1000'],['Aputure','poche',[3200,6500],1,1,'MC:5'],['Aputure','poche',LARGE,1,1,'MC Pro:5|Accent B7c:7'],
+ ['Aputure','tube',LARGE,1,1,'MT Pro:8:30|INFINIBAR PB3:12:30|INFINIBAR PB6:24:60|INFINIBAR PB12:48:120'],
+ ['amaran','cob',B65,0,0,'60x S:65|100x S:100|200x S:200'],['amaran','cob',JOUR,0,0,'60d S:65|100d S:100|200d S:200'],['amaran','cob',[2500,7500],1,1,'150c:150|300c:300'],
+ ['amaran','cob',[1800,20000],1,1,'Ray 60c:60|Ray 120c:120|Ray 360c:360|Ray 660c:660'],['amaran','panneau',B75,1,1,'F21c:100|F22c:200'],['amaran','panneau',B65,0,0,'P60x:60|F21x:100|F22x:200'],
+ ['amaran','panneau',[2300,10000],1,1,'Pano 60c:60|Pano 120c:120'],['amaran','panneau',[2500,7500],1,1,'P60c:60'],['amaran','poche',[2300,10000],1,1,'Ace 25c:25'],['amaran','poche',B65,0,0,'Ace 25x:25'],
+ ['amaran','tube',[2500,7500],1,1,'T2c:20:60|T4c:40:120'],['amaran','tube',[2700,10000],1,1,'PT1c:6:30|PT2c:12:60|PT4c:24:120'],
+ ['Nanlite','cob',B65,0,0,'Forza 60B II:60|FC-120B:120|FS-150B:150|Forza 150B:150|FS-200B:200|Forza 200B:200|Forza 300B II:300|FC-300B:350|FS-300B:350|Forza 500B II:500|FC-500B:500|Forza 720B:800'],
+ ['Nanlite','cob',[1800,20000],1,1,'Forza 60C:88'],['Nanlite','cob',B75,1,1,'FC-120C:120|FC-500C:500'],['Nanlite','cob',JOUR,0,0,'Forza 60:60|Forza 150:150|Forza 200:200|Forza 300 II:300|Forza 500 II:500|Forza 720:800'],
+ ['Nanlite','panneau',B75,1,1,'PavoSlim 60C:60|MixPanel 60:60|PavoSlim 120C:120|MixPanel 150:150|PavoSlim 240C:240'],['Nanlite','panneau',B65,0,0,'PavoSlim 60B:60|PavoSlim 120B:120|PavoSlim 240B:240'],['Nanlite','panneau',[2700,12000],1,1,'Alien 150C:150|Alien 300C:300'],
+ ['Nanlite','tube',B75,1,1,'PavoTube II 6C:6:25|PavoTube II 15C:30:77|PavoTube II 30C:60:117'],['Nanlite','tube',[2700,12000],1,1,'PavoTube II 15X:30:60|PavoTube II 30X:60:117|PavoTube T8-7X:20:100'],['Nanlite','poche',B75,1,1,'LitoLite 5C:5'],
+ ['Nanlux','cob',[1000,20000],1,1,'Evoke 150C:150|Evoke 600C:600'],['Nanlux','cob',[1800,20000],1,1,'Evoke 900C:900'],['Nanlux','cob',B65,0,0,'Evoke 1200B:1200|Evoke 2400B:2400|Evoke 5000B:5000'],['Nanlux','cob',JOUR,0,0,'Evoke 1200:1200'],['Nanlux','panneau',[2700,20000],1,1,'Dyno 650C:650|Dyno 1200C:1200'],
+ ['Godox','cob',[2800,6500],0,0,'SL60IIBi:60|ML60IIBi:60|UL60Bi:60|SL100Bi:100|ML100Bi:100|SL150IIBi:150|UL150IIBi:150|LA150Bi:150|SL200IIBi:200|SL200IIIBi:200|LA200Bi:200|SL300IIIBi:300|M300Bi:330|M600Bi:600|MG1200Bi:1200|MG2400Bi:2400'],
+ ['Godox','cob',JOUR,0,0,'SL60W:60|SL100D:100|SL150II:150|VL150:150|LA150D:150|SL200II:200|SL200III:200|VL200:200|LA200D:200|SL300III:300|VL300:300|M600D:600'],
+ ['Godox','cob',[1800,10000],1,1,'M600R:600|M1000R:1000|MG1200R:1200'],['Godox','panneau',[1800,10000],1,1,'P300R:300|P600R:600|P1200R:1200'],['Godox','panneau',[2700,8500],0,0,'F200Bi:200|F400Bi:400|F600Bi:600'],
+ ['Godox','tube',B65,1,1,'TL30:9:30|TL60:18:75|TL120:30:117|TL180:50:175'],['Godox','tube',LARGE,1,1,'TP2R:20:60|TP4R:33:120|TP8R:66:240'],['Godox','tube',[2500,8500],1,1,'LC500R:23:53'],['Godox','poche',[2500,8500],1,1,'M1:13'],
+ ['ARRI','panneau',[2800,10000],1,1,'SkyPanel S30-C:200|SkyPanel S60-C:400|SkyPanel S120-C:430|SkyPanel S360-C:1500'],['ARRI','panneau',[1500,20000],1,1,'SkyPanel X21:800|SkyPanel X22:1600|SkyPanel X23:2400'],
+ ['ARRI','cob',[2000,20000],1,1,'Orbiter:500'],['ARRI','cob',[2800,10000],1,1,'L5-C:115|L7-C:220|L10-C:510'],['ARRI','cob',JOUR,0,0,'M8:800|M18:1800|M40:4000|M90:9000'],['ARRI','cob',TUNG,0,0,'650 Plus:650|T1:1000|T2:2000'],
+ ['Astera','tube',[1750,20000],1,1,'Titan Tube:72:103|Helios Tube:36:55|Hyperion Tube:92:203|AX1:28:103'],['Astera','poche',[1750,20000],1,1,'NYX Bulb:10|AX3 Lightdrop:15'],['Astera','panneau',[1750,20000],1,1,'HydraPanel:25'],['Astera','cob',[1750,20000],1,1,'AX5:45|PlutoFresnel:80|AX9:105|LeoFresnel:250'],
+ ['Creamsource','panneau',[2200,15000],1,1,'Vortex4:325|Vortex8:650|Vortex24:1950'],['Litepanels','panneau',[2700,10000],1,1,'Gemini 1x1:200|Gemini 2x1:325'],
+ ['HMI et tungstène','cob',JOUR,0,0,'HMI 200 W:200|HMI 575 W:575|HMI 1200 W:1200|HMI 2500 W:2500|HMI 4000 W:4000|HMI 6000 W:6000|HMI 12 kW:12000|HMI 18 kW:18000'],
+ ['HMI et tungstène','cob',TUNG,0,0,'Dedolight 150 W:150|Fresnel 300 W:300|Fresnel 650 W:650|Mandarine 800 W:800|Fresnel 1 kW:1000|PAR 64:1000|Blonde 2 kW:2000|Fresnel 2 kW:2000|Fresnel 5 kW:5000|Fresnel 10 kW:10000'],
+ ['Décor','poche',[2700,2700],0,0,'Lampe de chevet:40|Lampadaire:60|Suspension:60|Guirlande:20|Bougie:5'],['Décor','panneau',[6500,6500],0,0,'Télévision:100|Écran d’ordinateur:30'],['Décor','tube',[4000,4000],0,0,'Tube fluo 60 cm:18:60|Tube fluo 120 cm:36:120']
+].flatMap(([b,f,k,c,g,s])=>s.split('|').map(x=>{const[m,w,len]=x.split(':');return{b,m,k,c,g,f,w:+w,len:+len||0}}));
+// Une lampe hors catalogue est dessinée d'après les watts lus dans son nom (RC 220B : 220).
+const fiches=new Map(),fiche=l=>{const k=l.brand+'|'+l.model+'|'+l.t;let f=fiches.get(k);if(!f){f=CAT.find(c=>c.b===l.brand&&c.m===l.model);if(!f){const w=+(/\d{2,4}/.exec(l.model)||[100])[0];f={f:l.t?'tube':'cob',w:Math.min(Math.max(w,5),2400),len:60}}fiches.set(k,f)}return f};
+// Accessoires : nom, faisceau (mini, maxi, d'origine, en degrés), taille d'origine en cm si elle se règle.
+const MO={nu:['Sans rien',60,180,120],refl:['Réflecteur',20,90,55],soft:['Softbox',30,150,90,90],lant:['Lanterne',180,360,300,65],fres:['Fresnel',10,60,30],spot:['Spot',10,50,26]},
+ MOF={cob:['refl','soft','lant','fres','spot','nu'],panneau:['nu','soft'],poche:['nu','soft'],tube:['nu']};
+const mod=l=>{const L=MOF[fiche(l).f];return L.includes(l.mo)?l.mo:L[0]},faisceau=l=>{const m=MO[mod(l)];return l.ba?Math.min(Math.max(l.ba,m[1]),m[2]):fiche(l).f==='cob'?m[3]:mod(l)==='nu'?90:m[3]},boite=l=>l.ts||MO[mod(l)][4]||0;
+// Toiles : nom, perte en diaphs, étalement de la lumière (0 à 1). Gélatines : nom, perte, puis décalage en mireds ou teinte. Valeurs indicatives.
+// Pertes publiées, toile par toile. L : LEE Filters. T : photométrie TRP 2025. P : test de Matt Porwoll. A et B : Rosco, collée à la lampe puis à 91 cm.
+// Pas de mesure publiée : la table reste vide et l'app n'affiche aucun chiffre. « <x » veut dire « moins de x ».
+const tl=(n,doux,m={})=>{const v=Object.entries(m).filter(([k])=>k!=='A').map(([,x])=>typeof x==='string'?+x.slice(1):x);return[n,v.length?v.reduce((a,b)=>a+b,0)/v.length:1,doux,m]};
+const TOILES={blanc:['Blanches',{w216:tl('216 White',1,{L:1.5,T:1.5,P:4/3}),w250:tl('250 ½ White',.7,{L:.75,T:.8,P:2/3}),w251:tl('251 ¼ White',.45,{L:1/3,T:.5}),w252:tl('252 ⅛ White',.25,{L:'<.25'})}],
+ frost:['Frosts',{f253:tl('253 Hampshire',.12,{L:'<.25',T:.2}),f255:tl('255 Hollywood',.2,{L:'<.34'}),f410:tl('410 Opal',.35,{L:.5,P:1/3}),hil:tl('Hi Lite',.3,{T:.4}),hsf:tl('Half Soft Frost',.3,{T:.3}),fsf:tl('Full Soft Frost',.95,{T:1.8}),f129:tl('129 Heavy Frost',.9,{L:2})}],
+ grid:['Grid cloth',{g1:tl('Full Grid',1,{L:2.5,T:2.2,P:4/3}),g2:tl('½ Grid',.75,{L:1.75,T:1.2,P:1}),g4:tl('¼ Grid',.5,{L:.75,T:1.2,P:2/3}),magic:tl('Magic Cloth',.95,{T:2.5})}],
+ soie:['Soies',{s1:tl('Soie',.7,{T:1.9,P:4/3}),s2:tl('½ Soie',.5),s4:tl('¼ Soie',.35,{T:1,P:2/3}),chine:tl('Soie de Chine',.3,{T:1.1,P:4/3})}],
+ mous:['Mousselines',{mb:tl('Mousseline blanche',1,{T:3.2,P:2}),me:tl('Mousseline écrue',1,{T:2.7,P:2})}],
+ filet:['Filets',{n1:tl('Simple noir',0,{T:.7}),n1b:tl('Simple blanc',0,{T:.5}),n2:tl('Double noir',0,{T:1.2}),n2b:tl('Double blanc',0,{T:.9})}],
+ rosco:['Rosco',{r3026:tl('3026 Tough White',1,{A:3.5,B:2.5}),r3027:tl('3027 ½ White',.7,{A:2.6,B:1.6}),r3028:tl('3028 ¼ White',.45,{A:2,B:1.2}),r3008:tl('3008 Tough Frost',.9,{A:2.5,B:2}),r3010:tl('3010 Opal',.35,{A:1.3,B:1}),r3000:tl('3000 Rolux',1,{A:3,B:2.1}),r3030:tl('3030 Grid Cloth',1,{A:5.5,B:4.2}),r3032:tl('3032 Light Grid',.75,{A:3,B:2.5}),r3034:tl('3034 ¼ Grid',.5,{A:3,B:2.1})}],
+ maison:['Système D',{calque:tl('Calque vellum',.9,{T:2.2}),drap:tl('Drap blanc',1),douche:tl('Rideau de douche',.6),bulle:tl('Papier bulle',.3)}]},
+// Gélatines : transmission publiée par LEE [lumière du jour, tungstène] et décalage en mireds. Les ND sont donnés directement en diaphs.
+ GELS={cto:['Orange, CTO',{o8:['⅛ CTO',,26,[85.2,85]],o4:['¼ CTO',,64,[79.1,82.6]],o2:['½ CTO',,109,[70.8,74.5]],o1:['Full CTO',,159,[55.4,62.8]]}],cts:['Paille, CTS',{p4:['¼ CTS',,42,[79.8,82]],p2:['½ CTS',,81,[71.2,73.8]],p1:['Full CTS',,160,[57.3,61.8]]}],
+ ctb:['Bleu, CTB',{b8:['⅛ CTB',,-18,[81.3,80.2]],b4:['¼ CTB',,-35,[69.3,70.5]],b2:['½ CTB',,-78,[54.9,53.2]],b1:['Full CTB',,-137,[34,35]],b0:['Double CTB',,-274,[16.2,14.9]]}],
+ vm:['Vert, magenta',{v4:['¼ Plus Green',,[242,255,236],[84.6,85]],v2:['½ Plus Green',,[230,255,218],[81.7,81.6]],v1:['Plus Green',,[212,255,196],[74.2,74]],m4:['¼ Minus Green',,[255,238,250],[82.4,80.5]],m2:['½ Minus Green',,[255,220,246],[72,71]],m1:['Minus Green',,[255,196,240],[57.8,60]]}],
+ nd:['Gris, ND',{d15:['ND 0.15',.5,0],d3:['ND 0.3',1,0],d6:['ND 0.6',2,0],d9:['ND 0.9',3,0],d12:['ND 1.2',4,0]}],
+ chaud:['Couleurs chaudes',{c103:['103 Straw',,[255,236,176],[81.6,84.8]],c101:['101 Yellow',,[255,232,30],[80,80.7]],c104:['104 Deep Amber',,[255,196,20],[63.9,73]],c105:['105 Orange',,[255,140,10],[41.3,50]],c135:['135 Golden Amber',,[255,90,10],[19.5,26.5]],c106:['106 Primary Red',,[255,24,20],[9.3,12.8]],c111:['111 Dark Pink',,[255,150,196],[31.9,39.7]],c128:['128 Bright Pink',,[255,50,140],[13.7,18.8]]}],
+ froid:['Couleurs froides',{c118:['118 Light Blue',,[80,212,255],[22.2,19.2]],c116:['116 Blue Green',,[0,190,176],[16.5,12.4]],c139:['139 Primary Green',,[34,204,44],[11.9,10.1]],c132:['132 Medium Blue',,[40,96,255],[8.3,7]],c119:['119 Dark Blue',,[24,44,255],[3.1,2.3]],c058:['058 Lavender',,[172,112,255],[8.9,8]],c126:['126 Mauve',,[204,24,184],[4.1,5]],c181:['181 Congo Blue',,[66,0,205],[.8,.6]]}]},
+ TL=Object.assign({},...Object.values(TOILES).map(f=>f[1])),GL=Object.assign({},...Object.values(GELS).map(f=>f[1]));
+const perteGel=(l,g)=>g[1]??-Math.log2(g[3][l.ct<=4000?1:0]/100);
+const toile=l=>l.ca&&TL[l.ca.t]||null,gels=l=>(l.ge||[]).map(k=>GL[k]).filter(Boolean),perteG=l=>gels(l).reduce((s,g)=>s+perteGel(l,g),0),perte=l=>perteG(l)+(toile(l)?.[1]||0),mireds=l=>gels(l).reduce((s,g)=>s+(typeof g[2]==='number'?g[2]:0),0);
+// Couleur après gélatine : la luminosité reste, la perte est comptée à part.
+const versK=(k,m)=>1e6/clamp(1e6/k+m,40,700),filtre=(l,c)=>{const G=gels(l);if(!G.length)return c;const m=mireds(l),a=kel(versK(5600,m)),b=kel(5600);let o=c.map((v,i)=>v*a[i]/b[i]);for(const g of G)if(Array.isArray(g[2]))o=o.map((v,i)=>v*g[2][i]/255);const M=Math.max(...o)||1,T=Math.max(...c);return o.map(v=>v*T/M)};
+const filtres=l=>[...gels(l).map(g=>g[0]),...(toile(l)?[toile(l)[0]]:[])].join(' + ');
+// Le cadre, dans l'échelle du dessin (0,6 par cm) : distance u, demi-largeur W, demi-largeur éclairée h, faisceau de sortie.
+function ecran(l){const T=toile(l);if(!T)return null;const G=geo(l),w=Math.min(faisceau(l)/2,179)*Math.PI/180,u=G.x+l.ca.d*.6,W=l.ca.w*.3,hi=G.m==='lant'||w>1.5?1e9:G.hw+Math.tan(w)*l.ca.d*.6,b=Math.min(w,1.3);return{u,W,h:Math.min(W,hi),w:b+(1.31-b)*T[2],trop:hi>W*1.08,doux:T[2]>.3}}
+const fr=v=>(Math.round(v*10)/10).toLocaleString('fr-FR'),dph=v=>fr(v)+' diaph'+(Math.round(v*10)/10>=2?'s':''),met=c=>(Math.round(c/10)/10).toLocaleString('fr-FR')+' m';
+// Perte annoncée d'une toile : [mini, maxi] des mesures publiées, ou null s'il n'y en a pas.
+const plage=T=>{const v=Object.entries(T[3]).filter(([k])=>k!=='A').map(([,x])=>x),n=v.filter(x=>typeof x==='number');return n.length?[Math.min(...n),Math.max(...n)]:v.length?[0,+v[0].slice(1)]:null};
+const dit=(a,b)=>fr(a)===fr(b)?dph(b):a?fr(a)+' à '+dph(b):'moins de '+(Math.round(b*100)/100).toLocaleString('fr-FR')+' diaph';
+// Une gélatine de couleur ne se cumule pas par simple addition, et LEE mesure en lumière blanche : sinon, pas de chiffre.
+const gelSur=l=>{const G=gels(l).filter(g=>g[1]==null);return!G.length||l.mode==='cct'&&(G.length<2||!G.some(g=>[...Object.values(GELS.chaud[1]),...Object.values(GELS.froid[1])].includes(g)))};
+function pertes(l){const T=toile(l),G=gels(l),r=T&&plage(T),g=perteG(l);if(!T&&!G.length)return'';if(T&&!r||!gelSur(l))return'Perte non publiée : mesure à la cellule';
+ if(T?.[3].A)return`Perte : ${fr(T[3].B+g)} à 90 cm de la lampe, ${dph(T[3].A+g)} collée`;const s=(r?'':'environ ')+(r&&!r[0]&&g?`${fr(g)} à ${dph(r[1]+g)}`:r?dit(r[0]+g,r[1]+g):dph(g));return'Perte : '+s+(r&&r[0]!==r[1]&&r[0]?' selon les tests':'')}
+// Loi du carré, du cadre au sujet. Mesurée juste (1/6 de diaph) à partir d'une diagonale de cadre ; plus près, pas de chiffre. Le repère ne vaut que si rien d'autre ne bouge.
+const diago=l=>l.ca.w*Math.SQRT2,sujet=l=>l.ca.s||200,signe=l=>[l.ca.t,l.ca.d,l.ca.w,mod(l),faisceau(l),boite(l)].join();
+function carre(l){const s=sujet(l),m=diago(l),r=l.ca.r;if(s<m)return`Sujet à moins de ${met(Math.ceil(m/10)*10)} du cadre : trop près pour calculer, mesure`;
+ if(r){if(r.k!==signe(l))return'Lampe ou cadre changé depuis le repère : refais ta mesure';const v=2*Math.log2(r.s/s);return'Distance, depuis ton repère : '+(Math.abs(v)<.05?'pareil':(v>0?'+':'−')+dph(Math.abs(v)))}
+ return`Sujet à ${met(s*Math.SQRT2)} : −1 diaph`+(s/Math.SQRT2>=m?`, à ${met(s/Math.SQRT2)} : +1 diaph`:'')}
+const infoF=l=>{const m=mireds(l),Q=ecran(l);return[[pertes(l),m&&l.mode==='cct'?l.ct+' K devient '+Math.round(versK(l.ct,m)/50)*50+' K':'',Q?.trop?'le faisceau déborde du cadre':''].filter(Boolean).join(', '),l.ca&&dos==='cad'?carre(l):''].filter(Boolean).join('\n')};
+const TESTS={L:['LEE Filters, fiche fabricant','montage non précisé'],T:['The Rag Place, photométrie 2025','2 kW à 0,9 m d’un cadre de 1,2 m, mesure à 4,3 m derrière'],P:['Matt Porwoll, test de chef op','400 W à 1,2 m du cadre, sujet à 1,8 m derrière'],B:['Rosco, fiche fabricant','cadre à 0,9 m de la lampe, sujet à 3 m de la lampe'],A:['Rosco, fiche fabricant','collée à la lampe, sujet à 3 m']};
+function lesSources(l){const T=toile(l),G=gels(l),li=(a,b,c)=>`<div class="hit"><div>${a}<p class="sub">${b}</p></div><b>${c}</b></div>`;
+ dialog(`<h2>D’où viennent les chiffres</h2>${T?`<p class="sub">${esc(T[0])}</p>`+(Object.entries(T[3]).map(([k,v])=>li(...TESTS[k],typeof v==='string'?'moins de '+(+v.slice(1)).toLocaleString('fr-FR'):dph(v))).join('')||'<p class="sub">Aucune mesure publiée trouvée. Demande à ton chef électro ou mesure à la cellule.</p>'):''}${G.map(g=>li(esc(g[0]),g[3]?'LEE Filters, transmission '+g[3][l.ct<=4000?1:0].toLocaleString('fr-FR')+' %':'LEE Filters',dph(perteGel(l,g)))).join('')}
+ <p class="sub" style="margin-top:12px">Distance : loi du carré comptée du cadre au sujet, quand lampe et cadre restent ensemble. L’ASC l’a mesurée juste à 1/6 de diaph dès que le sujet est à une diagonale de cadre.</p><p class="sub" style="margin-top:8px">Pas de formule fiable pour la distance lampe-cadre ni pour la taille du cadre : pose un repère après ta mesure, et remesure si l’un des deux change.</p><div class="row" style="margin-top:16px"><button data-x="no">Fermer</button></div>`)}
+// Mesures du dessin : échelle du boîtier, avant du boîtier, sortie de lumière et sa demi-largeur.
+function geo(l){const f=fiche(l),m=mod(l),t=boite(l)*.3,cob=f.f==='cob',s=cob?Math.min(1.8,Math.max(.72,.9*(f.w/100)**.26)):f.f==='panneau'?Math.min(1.4,Math.max(.7,(f.w/200)**.2)):f.f==='poche'?.8:1,
+ h=f.f==='tube'?Math.min(44,Math.max(13,f.len*.36)):f.f==='panneau'?25*s:f.f==='poche'?10*s:7*s,x0=cob?11*s:f.f==='tube'?5:5*s;
+ return{f:f.f,s,h,x0,m,t,...(m==='refl'?{x:x0+10*s,hw:12*s}:m==='soft'?{x:x0+t*.75+4,hw:t}:m==='lant'?{x:x0+t,hw:t}:m==='fres'?{x:x0+15*s,hw:10*s}:m==='spot'?{x:x0+29*s,hw:6*s}:{x:x0,hw:h})}}
+// Vue de dessus, avant de la lampe vers la droite. Les parties « e » prennent la couleur de la lumière.
+function dessin(l){const{f,s,h,x0,m,t,x,hw}=geo(l),n=v=>+v.toFixed(1),S0='stroke="#0b0b0d" stroke-width="1"';let o='';
+ if(m==='refl')o=`<path d="M${n(x0)} ${n(-8*s)}L${n(x)} ${n(-hw)}V${n(hw)}L${n(x0)} ${n(8*s)}Z" fill="url(#alu)" ${S0}/><path class="e" d="M${n(x-2)} ${n(-hw+1)}H${n(x+1)}V${n(hw-1)}H${n(x-2)}Z"/>`;
+ if(m==='soft')o=`<path d="M${n(x0-1)} ${n(-7*s)}L${n(x-2)} ${n(-hw)}V${n(hw)}L${n(x0-1)} ${n(7*s)}Z" fill="url(#toile)" stroke="#6d6d76" stroke-width="1"/><path d="M${n(x0)} ${n(-3*s)}L${n(x-2)} ${n(-hw*.42)}M${n(x0)} ${n(3*s)}L${n(x-2)} ${n(hw*.42)}" stroke="#000" stroke-width="1" opacity=".6"/><path class="e" d="M${n(x-3)} ${n(-hw)}Q${n(x+5)} 0 ${n(x-3)} ${n(hw)}Z" stroke="#fff" stroke-opacity=".7" stroke-width="1"/>`;
+ if(m==='lant')o=`<circle class="e" cx="${n(x)}" r="${n(hw)}" stroke="#fff" stroke-opacity=".7" stroke-width="1"/><path d="M${n(x)} ${n(-hw)}Q${n(x-hw*.9)} 0 ${n(x)} ${n(hw)}M${n(x)} ${n(-hw)}Q${n(x+hw*.9)} 0 ${n(x)} ${n(hw)}M${n(x)} ${n(-hw)}V${n(hw)}" fill="none" stroke="#14080c" stroke-opacity=".35" stroke-width="1"/>`;
+ if(m==='fres')o=`<path d="M${n(x0)} ${n(-9*s)}H${n(x-3*s)}V${n(9*s)}H${n(x0)}Z" fill="url(#corps)" ${S0}/><path d="M${n(x0+4*s)} ${n(-9*s)}V${n(9*s)}M${n(x0+8*s)} ${n(-9*s)}V${n(9*s)}" stroke="#000" opacity=".5"/><path class="e" d="M${n(x-3*s)} ${n(-hw)}Q${n(x+3*s)} 0 ${n(x-3*s)} ${n(hw)}Z" stroke="#fff" stroke-opacity=".5" stroke-width="1"/>`;
+ if(m==='spot')o=`<path d="M${n(x0)} ${n(-8*s)}H${n(x0+9*s)}V${n(-6*s)}H${n(x-3*s)}V${n(6*s)}H${n(x0+9*s)}V${n(8*s)}H${n(x0)}Z" fill="url(#corps)" ${S0}/><path d="M${n(x0+11*s)} ${n(-9*s)}h${n(3*s)}v${n(18*s)}h${n(-3*s)}Z" fill="#7d7d86" ${S0}/><path class="e" d="M${n(x-3*s)} ${n(-hw)}H${n(x)}V${n(hw)}H${n(x-3*s)}Z"/>`;
+ if(gels(l).length)o+=`<path d="M${n(x+1.5)} ${n(-hw-2)}h3V${n(hw+2)}h-3Z" fill="${css(filtre(l,[255,255,255]))}" stroke="#14080c" stroke-width=".8"/>`;
+ {const Q=ecran(l);if(Q)o+=`<path class="e" d="M${n(Q.u-1.8)} ${n(-Q.W)}h3.600V${n(Q.W)}h-3.600Z" stroke="#fff" stroke-opacity=".75" stroke-width=".8"/><path d="M${n(Q.u-3.500)} ${n(-Q.W-4)}h7v6h-7ZM${n(Q.u-3.500)} ${n(Q.W-2)}h7v6h-7Z" fill="#a4a4ae" ${S0}/>`}
+ const e=m==='nu';
+ if(f==='cob')return`${o}<g transform="scale(${n(s*10)/10})"><path d="M-9-17H1V-13H-9ZM-9 13H1V17H-9Z" fill="#6a6a73" ${S0}/><path d="M-24-7q0-6 6-6H3q3 0 3 3V10q0 3-3 3H-18q-6 0-6-6Z" fill="url(#corps)" stroke="#86868f" stroke-width="1"/><path d="M-19-9V9M-15.500-9V9M-12-9V9M-8.500-9V9" stroke="#000" stroke-width="1.400" opacity=".65"/><path d="M-3-8H2V8H-3Z" fill="#000" opacity=".28"/><path d="M6-9H10V9H6Z" fill="url(#alu)" ${S0}/>${e?'<path class="e" d="M9-7H12V7H9Z"/>':''}</g>`;
+ if(f==='tube')return`${o}<path d="M-5 ${n(-h)}q0-3 3-3H2q3 0 3 3V${n(h)}q0 3-3 3H-2q-3 0-3-3Z" fill="url(#corps)" stroke="#86868f" stroke-width="1"/><path class="e" d="M0 ${n(-h+3)}H5.500V${n(h-3)}H0Z"/><path d="M-5 ${n(-h+3)}H5M-5 ${n(h-3)}H5" stroke="#86868f"/>`;
+ const k=f==='panneau';return`${o}<path d="M-7 ${n(-h)}q0-2 2-2H3q2 0 2 2V${n(h)}q0 2-2 2H-5q-2 0-2-2Z" fill="url(#corps)" stroke="#86868f" stroke-width="1"/>${k?`<path d="M-12 ${n(-h*.35)}H-7V${n(h*.35)}H-12Z" fill="#4c4c54" ${S0}/>`:''}<path class="e" d="M2 ${n(-h+1)}H5.500V${n(h-1)}H2Z" opacity="${e?1:.4}"/>`}
+const DEFS='<linearGradient id="corps" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b6b75"/><stop offset=".25" stop-color="#3a3a42"/><stop offset=".7" stop-color="#1c1c21"/><stop offset="1" stop-color="#34343b"/></linearGradient><linearGradient id="alu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d6d6dc"/><stop offset=".5" stop-color="#7c7c86"/><stop offset="1" stop-color="#b9b9c1"/></linearGradient><linearGradient id="toile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d3d45"/><stop offset=".5" stop-color="#17171b"/><stop offset="1" stop-color="#33333a"/></linearGradient>';
+const FX={Nature:{feu:'Feu',bougie:'Bougie',orage:'Orage',nuages:'Nuages',eau:'Reflets d’eau'},
+ Décor:{tv:'Télé',neon:'Néon fatigué',ampoule:'Ampoule qui lâche',soudure:'Soudure',pulse:'Pulsation'},
+ Rue:{police:'Gyrophare',alarme:'Alarme',phares:'Phares qui passent',metro:'Métro'},
+ Fête:{fete:'Arc-en-ciel',club:'Club',strobe:'Stroboscope',paparazzi:'Paparazzi',artifice:'Feu d’artifice'}};
+const FLASH=['orage','soudure','police','metro','club','strobe','paparazzi','neon'];
+const look=l=>({id:l.id,on:l.on,mode:l.mode,i:l.i,ct:l.ct,gm:l.gm,h:l.h,s:l.s,fx:l.fx,sp:l.sp,dp:l.dp});
+let S=base();
+S.scenes=[{n:'Plein feu',l:S.lamps.map(look)},
+ {n:'Nuit',l:S.lamps.map(l=>({...look(l),...({key:{i:12,ct:6500},fill:{on:false},back:{i:70,ct:6500},bg1:{i:45,h:222},bg2:{i:15,h:228}})[l.id]}))},
+ {n:'Feu de camp',l:S.lamps.map(l=>({...look(l),...({key:{i:30,ct:2700},fill:{mode:'fx',fx:'feu',i:55},back:{i:20,ct:3200},bg1:{i:10,h:225},bg2:{mode:'fx',fx:'feu',i:60}})[l.id]}))}];
+S.scene=0;
+const ok=d=>d&&Array.isArray(d.lamps)&&Array.isArray(d.scenes)&&Array.isArray(d.groups)&&Array.isArray(d.sel);
+// Complète les fichiers enregistrés par une version plus ancienne.
+const DECO0=()=>[{id:'m1',t:'mur',x:.5,y:.04,a:0,l:.86,n:''},{id:'p1',t:'perso',x:.5,y:.5,a:90,l:0,n:''},{id:'c1',t:'cam',x:.5,y:1.02,a:-90,l:0,n:''}];
+const norm=d=>{if(!Array.isArray(d.fxs))d.fxs=[];if(!Array.isArray(d.deco))d.deco=DECO0();for(const l of[...d.lamps,...d.scenes.flatMap(s=>s.l)])l.dp??=100;return d};
+norm(S);
+
+/* projets : chacun a son enregistrement, plus une copie faite à chaque ouverture */
+const PI='regie-projets',pk=id=>'regie-projet-'+id;
+const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}},del(k){try{localStorage.removeItem(k)}catch{}}};
+const peek=id=>{const a=LS.get(pk(id));if(ok(a))return norm(a);const b=LS.get(pk(id)+'-copie');return ok(b)?Object.assign(norm(b),{rescued:true}):null};
+let PJ=LS.get(PI),welcome='';
+if(!Array.isArray(PJ?.list)||!PJ.list.length){const old=LS.get(KEY),k=ok(old);if(k)S=norm(old);PJ={cur:'p1',list:[{id:'p1',n:k&&old.lamps.some(l=>l.ad)?'Mon projet':'Démo',t:Date.now()}]}}
+else{if(!PJ.list.some(p=>p.id===PJ.cur))PJ.cur=PJ.list[0].id;const d=peek(PJ.cur);
+ if(d){if(d.rescued){delete d.rescued;welcome='Enregistrement abîmé : la dernière copie a été reprise.'}S=d;LS.set(pk(PJ.cur)+'-copie',S)}
+ else{S=norm({...base(),lamps:[],groups:[],scenes:[],sel:[],fxs:[]});welcome='Ce projet n’a pas pu être relu.'}}
+const entry=()=>PJ.list.find(p=>p.id===PJ.cur);
+let hist=[],saveT,dirty=false,passive=false,warned=false,lastS=null;
+function flush(){clearTimeout(saveT);if(!dirty||passive)return;dirty=false;entry().t=Date.now();
+ if(LS.set(pk(PJ.cur),S)&&LS.set(PI,PJ))warned=false;else if(!warned){warned=true;note('Attention : l’enregistrement ne marche pas dans ce navigateur.')}}
+const save=()=>{dirty=true;clearTimeout(saveT);saveT=setTimeout(flush,300)};
+addEventListener('pagehide',()=>{LS.set('regie-sortie',Date.now());flush()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+const mark=()=>{const j=JSON.stringify(S);if(hist.at(-1)===j)return;hist.push(j);if(hist.length>40)hist.shift();$('undo').disabled=false};
+let noteT;const note=t=>{const n=$('note');n.textContent=t;n.classList.add('on');clearTimeout(noteT);noteT=setTimeout(()=>n.classList.remove('on'),2600)};
+const picked=()=>S.lamps.filter(l=>S.sel.includes(l.id));
+
+/* couleur affichée */
+const kel=k=>{k/=100;const f=v=>clamp(v,0,255);return[k<=66?255:f(329.7*(k-60)**-.1332),k<=66?f(99.47*Math.log(k)-161.1):f(288.1*(k-60)**-.0755),k>=66?255:k<=19?0:f(138.5*Math.log(k-10)-305)]};
+const hs=(h,s)=>{const f=n=>{const k=(n+h/60)%6;return 255*(1-s/100*Math.max(0,Math.min(k,4-k,1)))};return[f(5),f(3),f(1)]};
+const css=c=>`rgb(${c.map(Math.round)})`;
+/* Ce qu'un réglage donne à l'instant t : niveau v (0 à 100) et soit k (blanc), soit h et s (couleur). */
+const tone=(l,t,still)=>{if(l.mode==='hsi')return{v:l.i,h:l.h,s:l.s};
+ if(l.mode==='fx'){const e=effect(l,t,still);return e.h==null?{v:l.i*e.m,k:clamp(e.k,...l.k),gm:0}:{v:l.i*e.m,h:e.h,s:e.s}}
+ return{v:l.i,k:l.ct,gm:l.gm||0}};
+const rgb=o=>o.h==null?kel(o.k):hs(o.h,o.s);
+const toHS=([r,g,b])=>{const M=Math.max(r,g,b),d=M-Math.min(r,g,b);if(!M||!d)return{h:0,s:0};
+ return{h:((M===r?(g-b)/d:M===g?2+(b-r)/d:4+(r-g)/d)*60+360)%360,s:d/M*100}};
+/* Fondu entre deux scènes de nature différente (blanc, couleur, effet) : on mélange ce que chacune donnerait au même instant. */
+function blend(l,t,still){const a=anim?.a.find(x=>x.l===l);if(!a?.mix)return null;
+ const p=anim.p||0,A=a.snap||tone({...l,...a.from},t,still),B=tone({...l,...a.to},t,still),mid=(x,y)=>x+(y-x)*p,v=mid(A.v,a.off?0:B.v);
+ if(a.off)return{...A,v};if(!a.snap&&!a.from.i)return{...B,v};
+ if(A.h==null&&B.h==null)return{v,k:mid(A.k,B.k),gm:mid(A.gm,B.gm)};
+ const x=rgb(A),y=rgb(B);return{v,...toHS(x.map((c,i)=>mid(c,y[i])))}}
+function out(l,t){
+ const b=blend(l,t,calm);if(b)return{c:filtre(l,rgb(b)),v:S.bo||!l.on?0:b.v/100*S.gm/100};
+ let c=l.mode==='hsi'?hs(l.h,l.s):kel(l.ct),m=1;
+ if(l.mode==='cct'&&l.gm){c=[...c];if(l.gm>0){c[0]*=1-l.gm*.025;c[2]*=1-l.gm*.025}else c[1]*=1+l.gm*.04}
+ if(l.mode==='fx'){const e=effect(l,t,calm);m=e.m;c=e.h==null?kel(e.k):hs(e.h,e.s)}
+ return{c:filtre(l,c),v:S.bo||!l.on?0:l.i/100*m*S.gm/100};
+}
+/* Effets : une seule recette pour le plan et pour la vraie lampe.
+   Donne m (part de l'intensité) et soit k (blanc), soit h et s (couleur). */
+function effect(l,t,still){const e=recipe(l,t,still);return{...e,m:1-(1-e.m)*(l.dp??100)/100}}
+function recipe(l,t,still){
+ const own=S.fxs.find(f=>f.id===l.fx);if(own)return custom(own,l,t,still);
+ const p=t*(.4+l.sp/50),seed=l.x*50,R=n=>Math.abs(Math.sin(Math.floor(n)*127.1)*43758.5)%1;
+ const r=still?.7:R(p*9+seed),glide=f=>{if(still)return .7;const n=p*f+seed,u=n%1,w=u*u*(3-2*u);return R(n)*(1-w)+R(n+1)*w};
+ const warm=(h,s,k,m)=>l.c?{h,s,m}:{k:Math.max(k,l.k[0]),m};
+ switch(l.fx){
+  case'feu':{const q=glide(5)*.7+r*.3;return warm(18+q*16,92,2700,.45+q*.55)}
+  case'bougie':{const q=glide(3);return warm(26+q*8,82,2700,.7+q*.3)}
+  case'orage':return{k:Math.min(6500,l.k[1]),m:still?.7:R(p*1.2+seed)>.72&&r>.45?1:.03};
+  case'tv':{const n=p*2.2+seed,q=still?.7:R(n);return l.c?{h:195+q*45,s:25+R(n+9)*35,m:.35+q*.65}:{k:6000,m:.35+q*.65}}
+  case'pulse':return{k:l.ct,m:still?.7:.5+.5*Math.sin(p*3)};
+  case'paparazzi':return{k:5600,m:still?.7:r>.85?1:0};
+  case'police':{const b=still||Math.sin(p*6)>0;return l.c?{h:b?225:0,s:100,m:1}:{k:6000,m:b?1:0}}
+  case'neon':return{k:4300,m:still?.7:R(p*.8+seed)>.6?(r>.5?1:.15):1};
+  case'nuages':return{k:5600,m:still?.8:.25+.75*glide(.35)};
+  case'eau':{const q=glide(4);return warm(188+q*14,38,5600,.45+q*.55)}
+  case'ampoule':{const n=R(p*.9+seed);return{k:2700,m:still?.7:n>.7?r*.6:n>.62?.03:.75+glide(2)*.25}}
+  case'soudure':return{k:Math.min(6500,l.k[1]),m:still?.7:R(p*.6+seed)>.4?(r>.3?.5+r*.5:.05):.02};
+  case'alarme':{const m=still?.8:.5+.5*Math.sin(p*5);return l.c?{h:0,s:100,m}:{k:l.k[0],m}}
+  case'phares':{const n=p*.35+seed,u=n%1,on=R(n)>.25;return{k:4300,m:still?.7:.02+(on?Math.exp(-(((u-.5)/.11)**2)):0)*.98}}
+  case'metro':{const n=p*.22+seed,u=n%1;return{k:4000,m:still?.7:u<.55?(p*4%1<.6?.6+r*.4:.05):.02}}
+  case'club':return l.c?{h:still?300:Math.floor(R(p*2+seed)*12)*30,s:100,m:1}:{k:l.ct,m:still?.7:p*2%1<.5?1:.1};
+  case'strobe':return{k:l.ct,m:still?.7:p*2%1<.5?1:0};
+  case'artifice':{const n=p*1.1+seed,u=still?.1:n%1,m=Math.exp(-3.5*u);return l.c?{h:R(n)*360,s:75,m}:{k:5600,m}}
+  case'fete':return l.c?{h:still?300:p*60%360,s:100,m:1}:{k:l.ct,m:still?.7:.5+.5*Math.sin(p*3)};
+ }
+ return{k:l.ct,m:1};
+}
+
+/* Effets créés par l'utilisateur : un mouvement, une à quatre couleurs, du hasard et de la douceur. */
+const MV={calm:'Respire',flick:'Vacille',flash:'Éclats',blink:'Clignote',fix:'Stable'},CM={level:'Selon la lumière',cycle:'Se suivent',rand:'Au hasard'};
+function custom(f,l,t,still){
+ const p=t*(.4+l.sp/50),seed=l.x*50,R=n=>Math.abs(Math.sin(Math.floor(n)*127.1+3)*43758.5)%1;
+ const noise=n=>{const u=n%1,w=u*u*(3-2*u);return R(n)*(1-w)+R(n+1)*w},r=f.rnd/100;
+ const raw=q=>{const n=noise(q*4+seed);
+  if(f.mv==='calm')return(.5+.5*Math.sin(q*3))*(1-r)+n*r;
+  if(f.mv==='flick')return noise(q*(3+r*5)+seed)*(1-r*.3)+R(q*9+seed)*r*.3;
+  if(f.mv==='flash')return R(q*2.5+seed)>.55+r*.3?1:0;
+  if(f.mv==='blink'){const k=q*1.5+(n-.5)*r;return((k%1)+1)%1<.5?1:0}
+  return 1};
+ let u=.7;if(!still){u=0;for(let j=0;j<6;j++)u+=raw(p+10-j*f.soft/100*.07)/6}
+ const C=f.cols,N=C.length;let a=C[0],b=a,w=0;
+ if(N>1&&f.cm==='level'){const x=clamp(u,0,1)*(N-1),i=Math.min(N-2,Math.floor(x));a=C[i];b=C[i+1];w=x-i}
+ else if(N>1&&!still){const x=p*.8+seed,i=f.cm==='rand'?n=>Math.floor(R(n+7)*N)%N:n=>Math.floor(n)%N;a=C[i(x)];b=C[i(x+1)];w=clamp((x%1-1+f.soft/100)/(f.soft/100||1),0,1)}
+ const m=f.mv==='fix'?1:u;let o;
+ if(a.h!=null&&b.h!=null)o={h:(a.h+((b.h-a.h+540)%360-180)*w+360)%360,s:a.s+(b.s-a.s)*w};
+ else if(a.h==null&&b.h==null)o={k:a.k+(b.k-a.k)*w};else o={...(w<.5?a:b)};
+ return o.h!=null&&!l.c?{k:l.ct,m}:{...o,m};
+}
+
+/* plan de feu */
+const svg=$('svg');let W=0,H=0,A={x:0,y:0,w:0,h:0},els={};
+// A : zone libre entre les panneaux ; le dessin, lui, occupe tout l’écran.
+// F : zoom z et décalage ; V : le même quand il est choisi à la main, sinon tout le contenu tient dans le cadre.
+let V=null,F={z:1,x:0,y:0},modif=false,cur=null;
+const DEG=Math.PI/180,UX=()=>(A.w-48)*F.z,UY=()=>(A.h-A.t-A.b)*F.z,OX=()=>A.x+A.w/2+F.x*A.w,OY=()=>A.y+A.t+(A.h-A.t-A.b)/2+F.y*A.h;
+const xy=(x,y)=>[OX()+(x-.5)*UX(),OY()+(y-.5)*UY()],inv=(X,Y)=>[(X-OX())/UX()+.5,(Y-OY())/UY()+.5],pos=l=>xy(l.x,l.y);
+// Un angle est gardé dans le plan réel (4 pour 3) : une lampe vise le même endroit sur le petit plan et sur le grand.
+const toScr=a=>Math.atan2(Math.sin(a*DEG)*4/3*UY(),Math.cos(a*DEG)*UX()),toMap=r=>Math.atan2(Math.sin(r)/UY()*.75,Math.cos(r)/UX())/DEG,wrap=d=>((d+180)%360+360)%360-180;
+const cast=()=>S.deco.filter(o=>o.t==='perso'),mark4=l=>cast().find(o=>o.id===l.to)||cast()[0]||{x:.5,y:.5},toward=(l,o)=>{const[x,y]=pos(l),[a,b]=pos(o);return Math.atan2(b-y,a-x)};
+// Sans direction choisie (l.a vide), une lampe suit son personnage.
+const aim=l=>l.a==null?toward(l,mark4(l)):toScr(l.a),span=o=>Math.hypot(Math.cos(o.a*DEG)*UX(),Math.sin(o.a*DEG)*4/3*UY())*o.l;
+// Sur le plan classique, la poignée va à la dernière lampe touchée, tant que la sélection n'a pas changé ailleurs.
+let der=null;const touche=id=>{der={id,k:S.sel.join()}},isL=o=>typeof o.t!=='string';
+const picked2=()=>modif?!cur?null:cur.l?S.lamps.find(l=>l.id===cur.l):S.deco.find(o=>o.id===cur.o):S.lamps.find(l=>l.id===(der?.k===S.sel.join()?der.id:S.sel.length===1?S.sel[0]:null)),figure=()=>clamp(Math.min(A.w,A.h)/520,.55,1.25)*clamp(F.z,.35,3)*(A.m?.8:1);
+// Un texte garde sa hauteur de lettre dans le plan (o.l) : il grandit avec le zoom, comme les meubles. Sans taille choisie, il reste lisible partout.
+const UM=()=>Math.sqrt(UX()*UY()*4/3),lettre=o=>o.l?Math.max(8,o.l*UM()):clamp(17*F.z,11,40),large=o=>$('decor')?.children[S.deco.indexOf(o)]?.lastElementChild.getComputedTextLength()||0;
+function fit(){let a=0,b=0,c=1,d=1.04;const add=(x,y)=>{a=Math.min(a,x);c=Math.max(c,x);b=Math.min(b,y);d=Math.max(d,y)};for(const l of S.lamps)add(l.x,l.y);
+ for(const o of S.deco){const q=o.t==='texte'?o.l*o.n.length*.55:o.l,x=Math.cos(o.a*DEG)*q/2,y=Math.sin(o.a*DEG)*q*2/3;add(o.x-x,o.y-y);add(o.x+x,o.y+y)}
+ const z=Math.min(1,1/(c-a),1.04/(d-b));return{z,x:-((a+c)/2-.5)*(A.w-48)*z/A.w,y:z===1?0:-((b+d)/2-.52)*(A.h-A.t-A.b)*z/A.h}}
+// Poignée : tourne tout, et étire ce qui a une longueur. Rapprochée si elle sortait du plan.
+const knob=o=>{const[x,y]=pos(o),a=isL(o)?aim(o):toScr(o.a);let r=isL(o)?Math.max(A.m?50:A.s?58:70,geo(o).x*sizeOf().k+26,...(u=>Math.abs(u-70)<26||u>geo(o).x*sizeOf().k&&u<geo(o).x*sizeOf().k+50?[u+28]:[])((ecran(o)?.u||-1e9)*sizeOf().k)):o.t==='texte'?Math.max(46,large(o)/2+24):o.l?span(o)/2+24:Math.max(46,48*figure());
+ for(;r>34;r-=4){const X=x+Math.cos(a)*r,Y=y+Math.sin(a)*r;if(X>A.x+14&&X<A.x+A.w-14&&Y>A.y+14&&Y<A.y+A.h-14&&!(X>A.x+A.w-A.k[0]-12&&Y<A.y+A.k[1]+12))break}return[x+Math.cos(a)*r,y+Math.sin(a)*r]};
+// Poignée du faisceau : derrière la lampe, ou sur le côté si la place manque.
+const torche=o=>{const[x,y]=pos(o),a=aim(o),r=Math.max(A.m?44:A.s?50:58,24*geo(o).s*sizeOf().k+24),L=[Math.PI,2.3,-2.3,1.6,-1.6].map(d=>[x+Math.cos(a+d)*r,y+Math.sin(a+d)*r]),dans=([X,Y])=>X>A.x+14&&X<A.x+A.w-14&&Y>A.y+14&&Y<A.y+A.h-14&&!(X>A.x+A.w-A.k[0]-12&&Y<A.y+A.k[1]+12);
+ return L.find(p=>dans(p)&&S.lamps.every(l=>{if(l===o)return true;const[a,b]=pos(l);return Math.hypot(a-p[0],b-p[1])>30}))||L.find(dans)||L[0]};
+// Étiquettes : dessous si possible, sinon du côté où elles ne recouvrent ni lampe ni autre étiquette.
+const sizeOf=()=>{const s=A.m?{k:.6,f:11,h:13}:A.s?{k:.78,f:12,h:27}:{k:1,f:14,h:33};s.k*=clamp(F.z,.65,1.6);return s};
+function labels(){const z=sizeOf(),I=S.lamps.map(l=>{const[x,y]=pos(l),r=24*z.k*Math.max(1,geo(l).s);return[x-r,y-r,x+r,y+r]}),T=[];
+ for(const l of S.lamps){const g=geo(l);if(g.m!=='soft'&&g.m!=='lant'&&g.m!=='spot')continue;const[x,y]=pos(l),a=aim(l),u=(g.m==='lant'?g.x:g.x*.72)*z.k,r=(g.m==='spot'?9*g.s:g.hw*.85)*z.k;I.push([x+Math.cos(a)*u-r,y+Math.sin(a)*u-r,x+Math.cos(a)*u+r,y+Math.sin(a)*u+r])}
+ const one=picked2();if(one)for(const[x,y]of[knob(one),...(isL(one)?[torche(one)]:[])])I.push([x-13,y-13,x+13,y+13]);
+ for(const l of S.lamps){const Q=ecran(l);if(!Q)continue;const[x,y]=pos(l),a=aim(l);for(const v of[-.7,0,.7]){const X=x+(Math.cos(a)*Q.u-Math.sin(a)*Q.W*v)*z.k,Y=y+(Math.sin(a)*Q.u+Math.cos(a)*Q.W*v)*z.k,r=Math.max(5,Q.W*.3*z.k);I.push([X-r,Y-r,X+r,Y+r])}}
+ const hit=(a,b)=>Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1]));
+ S.lamps.forEach((l,n)=>{const E=els[l.id];if(!E)return;const[x,y]=pos(l),w=Math.max(E.n.textContent.length,E.v.textContent.length)*z.f*.56+6,r=30*z.k*Math.max(1,geo(l).s,geo(l).h/27);let best=null;
+  for(const[dx,top]of[[0,r+2],[0,-r-z.h],[r+w/2,-z.h/2],[-r-w/2,-z.h/2]]){const b=[x+dx-w/2,y+top,x+dx+w/2,y+top+z.h],out=Math.max(0,A.x-b[0])+Math.max(0,b[2]-A.x-A.w)+(A.s?Math.max(0,A.y-b[1])+Math.max(0,b[3]-A.y-A.h):0)+hit(b,[A.x+A.w-A.k[0]-2,A.y,A.x+A.w,A.y+A.k[1]+2]);
+   const c=out*40+I.reduce((s,i,m)=>m===n?s:s+hit(b,i),0)+T.reduce((s,t)=>s+hit(b,t)*2,0);if(!best||c<best.c-60)best={c,b,dx,top};if(!c)break}
+  T.push(best.b);for(const[t,o]of[[E.n,z.f],[E.v,z.f*2+3]]){t.setAttribute('x',best.dx);t.setAttribute('y',best.top+o)}})}
+function build(){
+ W=svg.clientWidth;H=svg.clientHeight;if(!W||!H)return;
+ const z=$("plan").getBoundingClientRect();A={x:z.left,y:z.top,w:z.width,h:z.height-(modif?innerWidth<=600?112:62:0)};A.m=A.h<215;A.s=A.m||A.h<300||A.w<440;[A.t,A.b]=A.m?[20,34]:A.s?[28,46]:[36,62];$('outils').classList.toggle('ligne',A.m);A.k=[$('outils').offsetWidth,$('outils').offsetHeight];F=V?{...V}:fit();svg.classList.toggle('petit',A.s);svg.classList.toggle('nain',A.m);
+
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ svg.innerHTML=`<defs>${DEFS}${S.lamps.map((l,n)=>`<radialGradient id="g${n}" gradientUnits="userSpaceOnUse"><stop offset="0"/><stop offset=".55" stop-opacity=".45"/><stop offset="1" stop-opacity="0"/></radialGradient>`).join('')}</defs>
+ <g id="faisceaux">${S.lamps.map((l,n)=>`<path id="c${n}" fill="url(#g${n})"/><path id="p${n}" fill="url(#g${n})"/><path id="b${n}" fill="url(#g${n})"/>`).join('')}</g>
+ <g id="decor"></g>
+ ${S.lamps.map((l,n)=>`<g class="lamp" id="l${n}" tabindex="0" role="button" aria-label="${esc(tag(l))}"><circle class="ring" r="29" fill="none" stroke="#fff" stroke-width="3"/><circle r="32" fill="transparent"/><g class="o"><g class="z">${dessin(l)}</g></g><text class="n" y="47">${esc(l.name)}</text><text class="v" y="63"></text></g>`).join('')}
+ <g id="tour" class="tour" tabindex="0" role="slider" aria-label="Tourner" aria-valuemin="-180" aria-valuemax="180"><line/><g><circle r="24" fill="transparent"/><circle class="p" r="12"/><path transform="scale(.58) translate(-12 -12)" d="M20.500 4v5h-5M20 13.500a8.200 8.200 0 1 1-2-6.800l2.500 2.300"/></g></g>
+ <g id="torche" class="tour" tabindex="0" role="slider" aria-label="Ouverture du faisceau"><circle r="21" fill="transparent"/><circle class="p" r="12"/><path transform="rotate(45) scale(.58) translate(-12 -12.500)" d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2.500h12zM6 6h12M12 12v1.500"/><text y="-20"></text></g>`;
+ $('torche').onkeydown=e=>{const o=picked2(),n={ArrowLeft:-2,ArrowDown:-2,ArrowRight:2,ArrowUp:2}[e.key];if(!o||!n||!isL(o))return;e.preventDefault();mark();const M=MO[mod(o)];o.ba=clamp(faisceau(o)+n,M[1],M[2]);draw();atelier();save()};
+ decoKey='';$('tour').onkeydown=e=>{const o=picked2(),n={ArrowLeft:-5,ArrowDown:-5,ArrowRight:5,ArrowUp:5}[e.key];if(!o||!n)return;e.preventDefault();mark();o.a=Math.round(wrap(toMap(isL(o)?aim(o):toScr(o.a))+n));draw();save()};
+ els={};S.lamps.forEach((l,n)=>{const g=$('l'+n);els[l.id]={g,c:$('c'+n),b:$('b'+n),p:$('p'+n),d:$('g'+n),o:g.querySelector('.o'),z:g.querySelector('.z'),e:g.querySelectorAll('.e'),n:g.querySelector('.n'),v:g.querySelector('.v'),r:g.querySelector('.ring')};bind(g,l)});
+ draw();
+}
+/* décor : objets simples, dessinés en unités fixes puis placés, tournés et étirés */
+const KD={perso:['Personnage',0,90,'<circle r="26" fill="transparent"/><ellipse class="c" rx="34" ry="17" fill="#77706a"/><circle r="14" fill="#d8cfc4"/><path d="M-5 12L0 20L5 12Z" fill="#d8cfc4"/>'],
+ cam:['Caméra',0,-90,'<rect x="-24" y="-36" width="48" height="60" fill="transparent"/><rect class="c" x="-13" y="-16" width="26" height="34" rx="4" fill="#8b847c"/><path class="c" d="M-9-18L-14-32H14L9-18Z" fill="#8b847c"/>'],
+ mur:['Mur',.4,0,'<rect x="-50" y="-20" width="100" height="40" fill="transparent"/><rect class="c" x="-50" y="-4" width="100" height="8" fill="#7d4a59"/>'],
+ fenetre:['Fenêtre',.2,0,'<rect x="-50" y="-20" width="100" height="40" fill="transparent"/><rect class="c" x="-50" y="-5" width="100" height="10" fill="#a9d4f2"/><path d="M-50 0H50" stroke="#3b6a88" stroke-width="1.500"/>'],
+ table:['Table',.16,0,'<rect class="c" x="-50" y="-28" width="100" height="56" rx="5" fill="#6d5546"/>'],
+ canape:['Canapé',.22,0,'<rect class="c" x="-50" y="-23" width="100" height="46" rx="10" fill="#5a5468"/><path d="M-38-9H38V23H-38Z" fill="#77708a"/>'],
+ voiture:['Voiture',.36,0,'<rect class="c" x="-50" y="-21" width="100" height="42" rx="13" fill="#4d5a66"/><path d="M12-16Q22-14 22 0T12 16L4 13V-13ZM-30-13L-36-8V8L-30 13H-24V-13Z" fill="#a9c4d6"/>'],
+ texte:['Texte',0,0,'']};
+let decoKey='';
+function decor(){const box=$('decor'),k=JSON.stringify(S.deco.map(o=>[o.id,o.t,o.n])),u=figure();if(!box)return;
+ if(k!==decoKey){decoKey=k;box.innerHTML=S.deco.map(o=>`<g class="obj" data-o="${esc(o.id)}"><g>${KD[o.t][3]}</g><text>${esc(o.n||'')}</text></g>`).join('')}
+ S.deco.forEach((o,n)=>{const g=box.children[n],[x,y]=pos(o),L=span(o)/100,r=toScr(o.a)/DEG,s=o.l?(o.t==='mur'||o.t==='fenetre'?`${L} 1`:L):u,big=o.t==='texte',h=o.l?({mur:4,fenetre:5,table:28*L,canape:23*L,voiture:21*L}[o.t]):26*u;
+  g.setAttribute('transform',`translate(${x} ${y})`);g.classList.toggle('on',modif&&cur?.o===o.id);g.firstElementChild.setAttribute('transform',`rotate(${r-(o.t==='perso'?90:o.t==='cam'?-90:0)}) scale(${s})`);
+  const t=g.lastElementChild;t.setAttribute('y',big?lettre(o)*.32:h+14);t.setAttribute('transform',big?`rotate(${r})`:'');t.style.fontSize=big?lettre(o)+'px':'';t.style.fill=big&&modif&&cur?.o===o.id?'#ffb3c4':''})}
+function draw(){decor();paint();labels();$('tout').hidden=!V}
+/* gestes : un doigt déplace la lampe touchée (et le décor, sur la page Décor), sinon la vue ; deux doigts zooment */
+const P2=new Map();let pinch=null,hold=null,multi=false,tapAt=0;
+const zoomAt=(z,X,Y,w=inv(X,Y))=>{F.z=clamp(z,.3,6);const[a,b]=xy(...w),m=1.2*Math.max(1,F.z);F.x=clamp(F.x+(X-a)/A.w,-m,m);F.y=clamp(F.y+(Y-b)/A.h,-m,m);V={...F};draw()};
+const seeAll=()=>{V=null;F=fit();draw()},pair=()=>{const[a,b]=[...P2.values()];return[Math.hypot(a.x-b.x,a.y-b.y)||1,(a.x+b.x)/2,(a.y+b.y)/2]};
+svg.onpointerdown=e=>{if(e.button)return;P2.set(e.pointerId,{x:e.clientX,y:e.clientY});svg.setPointerCapture(e.pointerId);
+ if(P2.size===2){const[d,X,Y]=pair();multi=true;pinch={d,z:F.z,w:inv(X,Y)};return}if(P2.size>2)return;
+ multi=false;const L=e.target.closest('.lamp'),O=modif&&e.target.closest('[data-o]');hold={x:e.clientX,y:e.clientY,F:{...F},m:false};
+ // Si une autre lampe est sous la poignée, c'est elle qu'on prend.
+ const T0=!!e.target.closest('#torche'),one=(T0||e.target.closest('#tour'))&&picked2(),far=l=>{const[x,y]=pos(l);return Math.hypot(e.clientX-x,e.clientY-y)},near=one&&!modif&&S.lamps.find(l=>{const[a,b]=(T0?torche:knob)(one);return l!==one&&far(l)<Math.min(18,Math.hypot(e.clientX-a,e.clientY-b))});
+ if(near){hold.k='lamp';hold.o=near}else if(one&&T0){hold.k='torche';hold.o=one;hold.v=faisceau(one)}else if(one){hold.k='turn';hold.o=picked2();if(hold.o){const[x,y]=pos(hold.o);hold.by=(isL(hold.o)?aim(hold.o):toScr(hold.o.a))-Math.atan2(e.clientY-y,e.clientX-x);hold.r=Math.hypot(e.clientX-x,e.clientY-y);hold.l=hold.o.l;if(hold.o.t==='texte'){hold.f=lettre(hold.o);hold.w=Math.max(40,large(hold.o)/2)}}}
+ else if(L){hold.k='lamp';hold.o=S.lamps[+L.id.slice(1)]}else if(O){hold.k='deco';hold.o=S.deco.find(o=>o.id===O.dataset.o)}
+ if(hold.o)hold.at=pos(hold.o)};
+svg.onpointermove=e=>{const p=P2.get(e.pointerId);if(!p)return;p.x=e.clientX;p.y=e.clientY;
+ if(pinch&&P2.size>1){const[d,X,Y]=pair();return zoomAt(pinch.z*d/pinch.d,X,Y,pinch.w)}
+ if(!hold||multi)return;const h=hold,o=h.o,dx=e.clientX-h.x,dy=e.clientY-h.y,own=o;
+ if(!h.m){if(Math.hypot(dx,dy)<(h.k==='turn'||h.k==='torche'?4:8))return;h.m=true;if(own){mark();if(!modif)touche(o.id);else if(h.k==='lamp'||h.k==='deco'){cur=h.k==='lamp'?{l:o.id}:{o:o.id};atelier()}}}
+ if(!own){F.x=h.F.x+dx/A.w;F.y=h.F.y+dy/A.h;V={...F};return draw()}
+ if(h.k==='torche'){const M=MO[mod(o)];o.ba=Math.round(clamp(h.v+dx*(M[2]-M[1])/220,M[1],M[2]));return draw()}
+ if(h.k==='turn'){const[x,y]=pos(o),r=Math.atan2(e.clientY-y,e.clientX-x)+h.by;
+  if(isL(o)){const c=cast().find(c=>Math.abs(wrap((r-toward(o,c))/DEG))<6);if(c){o.a=null;o.to=c.id}else o.a=Math.round(wrap(toMap(r)))}
+  else{let a=wrap(toMap(r));const q=Math.round(a/90)*90;if(Math.abs(a-q)<4)a=wrap(q);o.a=Math.round(a);if(h.f){const d=Math.hypot(e.clientX-x,e.clientY-y)-h.r,k=Math.sign(d)*Math.max(0,Math.abs(d)-8);if(k)h.z=true;if(h.z)o.l=clamp(Math.max(9,h.f*(h.w+k)/h.w)/UM(),.005,.6)}else if(h.l){const one=span({...o,l:1});o.l=clamp((span({...o,l:h.l})/2+Math.hypot(e.clientX-x,e.clientY-y)-h.r)*2/one,.05,3)}}}
+ else{const[x,y]=inv(clamp(h.at[0]+dx,A.x+10,A.x+A.w-10),clamp(h.at[1]+dy,A.y+10,A.y+A.h-10));o.x=clamp(x,-2,3);o.y=clamp(y,-2,3)}
+ draw()};
+svg.onpointerup=svg.onpointercancel=e=>{if(!P2.delete(e.pointerId))return;if(P2.size<2)pinch=null;if(P2.size)return;const h=hold;hold=null;
+ if(!h||multi){multi=false;if(h?.m&&h.o)save();return}
+ if(h.m){if(h.o){save();atelier();draw()}return}if(e.type==='pointercancel')return;
+ if(h.k==='torche')return note('Glisse à droite pour ouvrir le faisceau, à gauche pour le serrer.');
+ if(h.k==='lamp')prems={id:h.o.id,x:e.clientX,y:e.clientY,t:e.timeStamp};
+ if(!modif)return h.k==='turn'?void 0:h.o?toggle(h.o.id):e.timeStamp-tapAt<350?(tapAt=0,seeAll()):void(tapAt=e.timeStamp);
+ if(h.k!=='turn'){cur=h.o?h.k==='lamp'?{l:h.o.id}:{o:h.o.id}:null;atelier();draw()}};
+svg.addEventListener('wheel',e=>{e.preventDefault();const mouse=!e.ctrlKey&&(e.deltaMode||!e.deltaX&&Math.abs(e.deltaY)>=60&&Number.isInteger(e.deltaY));
+ if(e.ctrlKey||mouse)return zoomAt(F.z*Math.exp(-clamp(e.deltaY,-60,60)*(mouse?.004:.012)),e.clientX,e.clientY);F.x-=e.deltaX/A.w;F.y-=e.deltaY/A.h;V={...F};draw()},{passive:false});
+$('tout').onclick=seeAll;
+// Page Décor : on y entre depuis la liste ou le plan, et on revient où on était.
+let viewWas=null;
+function setModif(on){if(on===modif)return;modif=on;cur=null;douce=false;dos='';if(on)panel();else $('atelier').innerHTML='';if(on){viewWas=view;view='plan'}else view=viewWas;V=null;cadre();atelier();build();paint();status();if(on)note('Glisse pour déplacer. La flèche tourne, la torche règle le faisceau.')}$('fini').onclick=()=>{setModif(false);if(canBT&&S.lamps.length&&!S.lamps.some(l=>l.ad))note('Sur place, touche une lampe deux fois pour la connecter.')};
+// Réglages d'une lampe dans la page Décor, rangés en dossiers : « dos » est le dossier ouvert.
+let dos='',dosL=null,dosWas=null;
+const dossier=(x,t,v)=>`<button data-e="do${x}" class="dos" aria-label="${t}${v?` : ${v}`:''}">${v?`<i>${t}</i> <b>${v}</b>`:t}<span aria-hidden="true">›</span></button>`,revenir=(x,t)=>`<button data-e="do${x}" class="dos ret" aria-label="Revenir, ${t}"><span aria-hidden="true">‹</span>${t}</button>`;
+function rangs(o,b,sl){const m=mod(o),M=MO[m],L=MOF[fiche(o).f],T=toile(o),G=gels(o),[d,f]=dos.split(':'),
+ beam=sl('ba','Faisceau',faisceau(o),M[1],M[2],'°')+(M[4]?sl('ts','Taille',boite(o),m==='lant'?30:40,m==='lant'?120:180,' cm'):''),
+ fam=(D,p)=>Object.entries(D).map(([k,v])=>dossier(p+':'+k,v[0])).join(''),choix=(D,p,on)=>Object.entries(D).map(([k,v])=>`<button data-e="${p}${k}" aria-pressed="${on(k)}">${p==='gl'?`<span class="pt" style="background:${css(v[2]===0?[150,150,150]:filtre({ge:[k]},[255,255,255]))}"></span>`:''}${v[0]}${p==='tw'?`<small class="pd">${plage(v)?dit(...plage(v)).replace(/ diaphs?/,'').replace(' à ','–').replace('moins de ','<'):'?'}</small>`:''}</button>`).join('');
+ if(d==='acc')return[revenir('','Accessoire')+L.map(k=>`<button data-e="mo${k}" aria-pressed="${k===m}">${MO[k][0]}</button>`).join(''),beam];
+ if(d==='toile'&&f)return[revenir('toile',TOILES[f][0])+choix(TOILES[f][1],'tw',k=>o.ca?.t===k),''];
+ if(d==='toile'||d==='cad'&&!T)return[revenir(T?'cad':'',T?'Toile':'Cadre')+fam(TOILES,'toile'),''];
+ if(d==='cad')return[revenir('','Cadre')+dossier('toile','Toile',T[0])+b('rep',o.ca.r?'Retirer le repère':'Poser un repère')+b('src','Sources')+b('tw','Sans cadre'),sl('cd','Lampe-cadre',o.ca.d,10,600,' cm')+sl('cs','Cadre-sujet',sujet(o),30,1000,' cm')+sl('cw','Largeur',o.ca.w,40,610,' cm')];
+ if(d==='gel'&&f)return[revenir('gel',GELS[f][0])+choix(GELS[f][1],'gl',k=>!!o.ge?.includes(k)),''];
+ if(d==='gel')return[revenir('','Gélatine')+(G.length?b('gl','Tout retirer')+b('src','Sources'):'')+fam(GELS,'gel'),''];
+ return[(L.length>1?dossier('acc','Accessoire',MO[m][0]):'')+dossier('cad','Cadre',T?T[0]:'')+dossier('gel','Gélatine',G.map(g=>g[0]).join(' + ')),beam]}
+const curseur=(x,t,v,a,z,u)=>`<label class="f">${t}<output>${v+u}</output><input type="range" id="at_${x}" data-g="${x}" min="${a}" max="${z}" step="${{ba:1,ts:5}[x]||10}" value="${v}"></label>`;
+// Les mêmes dossiers dans les réglages du plan lumière, derrière le bouton « Diffusion ». Avec plusieurs lampes choisies, le choix vaut pour toutes.
+let douce=false;const garni=l=>!!(l.ca||l.ge?.length||l.mo||l.ba);
+function diffusion(p){const o=p[0];if(dosL!==o.id){dosL=o.id;dos=''}dosWas=dos;const[C,R]=rangs(o,(x,t)=>`<button data-e="${x}">${t}</button>`,curseur),nf=infoF(o);
+ $('panel').innerHTML=`<div class="hd"><div><h2>Diffusion</h2><p class="sub">${p.length>1?p.length+' lampes : '+esc(p.map(tag).join(', ')):esc(tag(o))}</p></div><button class="main tight" data-a="diffok">Terminé</button></div><div class="lamp-at diff"><div class="puces">${C}</div>${R?`<div class="reg">${R}</div>`:''}<p class="sub" id="infoF" ${nf?'':'hidden'}>${nf}</p></div>`;
+ $('panel').querySelectorAll('input').forEach(fill)}
+function diffAt(x){const L=picked(),o=L[0],K=['mo','ba','ts','ca','ge'],j=()=>K.map(k=>JSON.stringify(o[k])),av=j();if(!o)return;lampeAt(x,o);const ap=j();
+ for(const l of L.slice(1)){K.forEach((k,i)=>{if(av[i]===ap[i]||i<3&&!MOF[fiche(l).f].includes(mod(o)))return;if(o[k]===undefined)delete l[k];else l[k]=structuredClone(o[k])});habille(l)}
+ if(!x.startsWith('do')){paint();save()}}
+function atelier(){const o=picked2(),b=(x,t)=>`<button data-e="${x}">${t}</button>`;if(!modif)return void(douce&&panel());
+ if(o&&cur.l){const m=mod(o),M=MO[m],L=MOF[fiche(o).f],sl=curseur,same=dosL===o.id&&dosWas===dos,was=!same?0:$('atelier').querySelector('.puces')?.scrollLeft||0;
+  if(dosL!==o.id){dosL=o.id;dos=''}dosWas=dos;const[P,R]=rangs(o,b,sl),nf=infoF(o);
+  $('atelier').innerHTML=`<div class="lamp-at${dos?' ouvert':''}"><div class="l1"><b>${esc(head(o))}</b>${!o.ad&&canBT?b('relier','Connecter'):''}${o.a==null?'<span class="sub">Vise '+esc(mark4(o).n||'le personnage')+'</span>':b('aim','Viser<i> le personnage</i>')+'<span class="sub"></span>'}${o.ad?'':b('dup','Dupliquer')+b('del','Supprimer')}</div><div class="l2"><div class="puces">${P}</div>${R?`<div class="reg">${R}</div>`:''}</div><p class="sub" id="infoF" ${nf?'':'hidden'}>${nf}</p></div>`;
+  $('atelier').querySelectorAll('input').forEach(fill);const p=$('atelier').querySelector('.puces');if(p)p.scrollLeft=was;return montre(o)}
+ $('atelier').innerHTML=`<div>${!o?b('+lampe','Lampe')+Object.entries(KD).map(([k,v])=>b('+'+k,v[0])).join(''):cur.l?'':`<b>${esc(o.n||KD[o.t][0])}</b>${b('nom',o.t==='texte'?'Changer':'Nommer')}${b('dup','Dupliquer')}${b('del','Supprimer')}`}</div>`}
+const poser=o=>{const[x,y]=inv(A.x+A.w/2,A.y+A.h/2),n=S.deco.length%5;mark();S.deco.push({id:'d'+Date.now().toString(36),a:0,l:0,n:'',...o,x:o.x??x+(n-2)*.07,y:o.y??y+.12});cur={o:S.deco.at(-1).id};atelier();draw();save()};
+// La barre de réglage peut couvrir la lampe choisie : le plan remonte alors juste ce qu'il faut.
+function montre(o){const top=$('atelier').getBoundingClientRect().top-58,y=pos(o)[1];if(y>top&&A.h){F.y-=(y-top)/A.h;V={...F};draw()}}
+const habille=l=>{const E=els[l.id];if(!E||view==='liste')return;E.z.innerHTML=dessin(l);E.e=E.z.querySelectorAll('.e');draw()};
+let glisse=false;
+function regleG(e,L){const k=e.dataset.g,v=+e.value;for(const o of L){if(k==='cd'||k==='cw'||k==='cs'){if(o.ca)o.ca={...o.ca,[k[1]]:v}}else o[k]=v;habille(o)}fill(e);e.previousElementSibling.textContent=v+(k==='ba'?'°':' cm');const n=$('infoF'),t=infoF(L[0]);n.textContent=t;n.hidden=!t;save()}
+$('atelier').oninput=e=>{const o=picked2();if(!e.target.dataset.g||!o)return;if(!glisse){mark();glisse=true}regleG(e.target,[o])};
+$('atelier').onchange=()=>{glisse=false};
+function lampeAt(x,o){
+ if(x.startsWith('mo')){mark();const k=x.slice(2);o.mo=k;delete o.ba;delete o.ts;habille(o);atelier();return save()}
+ if(x==='relier')return relie(o);
+ if(x.startsWith('do')){dos=x.slice(2);return atelier()}
+ if(x==='src')return lesSources(o);
+ if(x==='rep'){if(!o.ca)return;if(!o.ca.r&&sujet(o)<diago(o))return note('Sujet trop près du cadre pour la loi du carré.');mark();const{r,...c}=o.ca;o.ca=r?c:{...c,r:{s:sujet(o),k:signe(o)}};if(!r)note('Repère posé. Mesure maintenant à la cellule.');atelier();return save()}
+ if(x.startsWith('tw')){mark();const k=x.slice(2);if(k){o.ca={d:100,w:120,s:200,...o.ca,t:k};dos='cad'}else{delete o.ca;dos=''}habille(o);atelier();return save()}
+ if(x.startsWith('gl')){mark();const k=x.slice(2),G=o.ge||[];o.ge=!k?[]:G.includes(k)?G.filter(q=>q!==k):[...G,k].slice(-4);if(!o.ge.length)delete o.ge;habille(o);atelier();return save()}
+ if(x==='dup'){mark();let id='s'+Date.now().toString(36);while(S.lamps.some(l=>l.id===id))id+='b';const n=S.lamps.filter(l=>l.brand===o.brand&&l.model===o.model).length;S.lamps.push({...structuredClone(o),id,name:auto(o)||!known(o)?o.model+' '+(n+1):o.name,x:clamp(o.x+.08,-2,3),y:clamp(o.y+.06,-2,3)});cur={l:id};S.sel=[id];S.scene=null;build();ui();return atelier()}
+ if(x==='del'){mark();S.lamps=S.lamps.filter(l=>l!==o);S.sel=S.sel.filter(i=>i!==o.id);for(const g of S.groups)g.ids=g.ids.filter(i=>i!==o.id);S.groups=S.groups.filter(g=>g.ids.length);cur=null;build();ui();return atelier()}}
+$('atelier').onclick=e=>{const x=e.target.closest('button')?.dataset.e,o=picked2();if(!x)return;
+ if(x==='+lampe')return simFind();if(o&&cur.l&&x!=='aim')return lampeAt(x,o);
+ if(x[0]==='+'){const t=x.slice(1),k=KD[t];if(S.deco.length>=60)return note('60 objets au maximum.');return t==='texte'?ask('Texte sur le plan','Texte','',n=>poser({t,n})):poser({t,a:k[2],l:k[1]})}if(!o)return;
+ if(x==='nom')return ask(KD[o.t][0],'Nom',o.n||KD[o.t][0],n=>{mark();o.n=n;atelier();draw();save()});if(x==='dup')return poser({...o,id:'d'+Date.now().toString(36),x:o.x+.06,y:o.y+.06});
+ mark();if(x==='aim')o.a=null;if(x==='del'){S.deco=S.deco.filter(q=>q!==o);cur=null}atelier();draw();save()};
+// État affiché partout de la même façon, sur le plan comme dans la liste.
+const stateOf=l=>l.ad&&!live(l)?(link(l)?.loop?'Recherche…':link(l)?.busy?'Connexion…':'Hors ligne'):S.bo?'Noir':!l.on?'Éteinte':Math.round(l.i)+' %';
+/* page Lampes : groupes puis lampes, réglables sans ouvrir quoi que ce soit */
+const phone=()=>matchMedia('(max-width:600px),(max-height:520px)').matches;
+let view=LS.get('regie-vue')||(phone()||/iP/.test(window.regieNatif?.ap)?'liste':'plan'),mini=LS.get('regie-plan')!=='grand',listKey='',listRows=[];
+function cadre(){const c=document.body.classList;c.toggle('liste',view==='liste');c.toggle('mini',mini);c.toggle('modif',modif);c.toggle('vide',!S.sel.length);c.toggle('rien',!S.sel.length&&S.lamps.length>0&&!aside());
+ for(const b of $('vue').children)b.setAttribute('aria-pressed',b.dataset.v===view);
+ $('taille').innerHTML=mini?'<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M11 2h5v5M7 16H2v-5M16 2l-6 6M2 16l6-6"/></svg>':'<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M15 8h-5V3M3 10h5v5M10 8l6-6M8 10l-6 6"/></svg>';
+ $('taille').setAttribute('aria-label',mini?'Agrandir le plan':'Réduire le plan')}
+$('vue').onclick=e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;view=v;LS.set('regie-vue',v);cadre();paint();build()};
+$('taille').onclick=()=>{mini=!mini;LS.set('regie-plan',mini?'petit':'grand');cadre()};
+const fxName=l=>S.fxs.find(f=>f.id===l.fx)?.n||Object.values(FX).find(c=>c[l.fx])?.[l.fx]||'Effet';
+const PW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M6.5 6.5a8 8 0 1 0 11 0"/></svg>';
+const row=(k,n,t,more)=>`<div class="ln" data-${k}="${esc(n)}"><button class="ck" aria-label="${k==='g'?'Choisir le groupe':'Ajouter au choix'} ${esc(t)}"><i></i></button><button class="nm"><b>${esc(t)}</b><span></span></button><output></output>${more?'<button class="mo" aria-label="Modifier le groupe '+esc(t)+'">•••</button>':''}<button class="pw" aria-label="Allumer ou éteindre ${esc(t)}">${PW}</button></div>`;
+const members=g=>g.ids.map(i=>S.lamps.find(l=>l.id===i)).filter(Boolean);
+function list(){if(view!=='liste')return;const box=$('liste'),free=net?aside():'',k=JSON.stringify([S.lamps.map(l=>[l.id,head(l)]),S.groups,free]);
+ if(k!==listKey){listKey=k;const y=box.scrollTop;box.innerHTML=(S.groups.length?`<div class="sec"><h2>Groupes</h2></div>${S.groups.map((g,n)=>row('g',n,g.n,1)).join('')}`:'')+
+  (S.lamps.length?`<div class="sec"><h2>Lampes</h2><button data-a="all"></button></div>${S.lamps.map(l=>row('l',l.id,head(l))).join('')}`:`<div class="sec"><h2>Aucune lampe</h2></div><p class="sub" style="padding:0 14px">Ajoute une lampe depuis Réglages, en haut à droite, puis « Mes lampes ».</p>`)+(free?`<div style="padding:0 14px">${free}</div>`:'')+(S.lamps.length>1&&!S.groups.length?'<p class="sub" style="padding:4px 14px">Pour faire un groupe, coche plusieurs lampes avec leur rond, puis « Créer un groupe ».</p>':'');
+  box.scrollTop=y;listRows=[...box.querySelectorAll('.ln')].map(e=>({e,l:e.dataset.l,g:e.dataset.g,sub:e.querySelector('.nm span'),v:e.querySelector('output'),pw:e.querySelector('.pw')}))}
+ const t=performance.now()/1000,set=(e,v)=>{if(e.textContent!==v)e.textContent=v},all=box.querySelector('[data-a=all]');if(all)set(all,S.sel.length===S.lamps.length?'Tout décocher':'Tout choisir');
+ for(const r of listRows){const L=r.g!=null?members(S.groups[r.g]):S.lamps.filter(l=>l.id===r.l);if(!L.length)continue;const l=L.reduce((a,b)=>b.on&&(!a.on||b.i>a.i)?b:a),q=out(l,t),lit=L.some(l=>l.on);
+  const picked=r.g!=null?L.length===S.sel.length&&L.every(l=>S.sel.includes(l.id)):S.sel.includes(l.id),v=lit?stateOf(l):stateOf(L[0]);
+  r.e.classList.toggle('on',picked);r.e.style.setProperty('--i',(lit&&!S.bo?l.i:0)+'%');r.e.style.setProperty('--c',q.v?css(q.c):'#4a2a34');
+  set(r.v,v);r.v.classList.toggle('txt',!v.endsWith('%'));r.pw.setAttribute('aria-pressed',lit);
+  set(r.sub,r.g!=null?L.map(head).join(', '):[given(l),l.mode==='cct'?Math.round(l.ct)+' K':l.mode==='hsi'?'Couleur':fxName(l)].filter(Boolean).join(' · '))}}
+{let d=null,skip=false;const box=$('liste'),who=e=>{const n=e.target.closest('.ln');return n&&{n,L:n.dataset.g!=null?members(S.groups[n.dataset.g]):S.lamps.filter(l=>l.id===n.dataset.l)}};
+ box.onpointerdown=e=>{skip=false;const w=e.button?null:who(e);d=w&&{...w,id:e.pointerId,x:e.clientX,w:w.n.clientWidth,on:false}};
+ addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;const dx=e.clientX-d.x;
+  if(!d.on){if(Math.abs(dx)<8)return;d.on=true;d.x=e.clientX;mark();anim=null;S.scene=null;d.from=d.L.map(l=>l.on?l.i:0);d.top=Math.max(...d.from);return}
+  // Un groupe garde ses écarts : tout monte ou descend du même nombre de diaphs.
+  const v=clamp(d.top+dx/d.w*100,0,100);d.L.forEach((l,n)=>{l.i=Math.round(d.top?d.from[n]*v/d.top:v);l.on=l.i>0});paint();save()});
+ const end=e=>{if(!d||e.pointerId!==d.id)return;if(d.on){skip=true;setTimeout(()=>skip=false,60);ui()}d=null};addEventListener('pointerup',end);addEventListener('pointercancel',end);
+ box.addEventListener('click',e=>{if(skip){skip=false;return}const b=e.target.closest('button');if(b?.dataset.p)return newLamp(nodeAt(+b.dataset.p));
+  if(b?.dataset.a==='all'){S.sel=S.sel.length===S.lamps.length?[]:S.lamps.map(l=>l.id);return ui()}
+  const w=who(e);if(!w)return;const ids=w.L.map(l=>l.id),g=w.n.dataset.g;
+  if(b?.classList.contains('pw')){mark();anim=null;S.scene=null;const on=!w.L.some(l=>l.on);for(const l of w.L){l.on=on;if(on&&!l.i)l.i=50}return ui()}
+  if(b?.classList.contains('mo'))return groupBox(+g);
+  if(b?.classList.contains('ck')&&g==null)S.sel=S.sel.includes(ids[0])?S.sel.filter(i=>i!==ids[0]):[...S.sel,...ids];
+  else S.sel=ids.length===S.sel.length&&ids.every(i=>S.sel.includes(i))?[]:ids;
+  edit=null;ui()})}
+function groupBox(n){const g=S.groups[n],more=S.sel.filter(i=>!g.ids.includes(i));dialog(`<h2>${esc(g.n)}</h2><p class="sub" style="margin-bottom:16px">${esc(members(g).map(tag).join(', '))}</p><div class="row">${more.length?`<button class="main" data-x="add">Ajouter ${more.length>1?'les '+more.length+' lampes choisies':'la lampe choisie'}</button>`:''}<button data-x="ren">Renommer</button><button data-x="del">Supprimer le groupe</button><button data-x="no">Fermer</button></div><p class="sub" style="margin-top:12px">Supprimer un groupe ne retire aucune lampe.</p>`,x=>{
+ if(x==='add'){mark();g.ids.push(...more);ui()}if(x==='del'){mark();S.groups.splice(n,1);ui()}if(x==='ren')ask('Renommer le groupe','Nom',g.n,v=>{mark();g.n=v;ui()})})}
+function paint(){showMargin();list();if(view==='liste')return;
+ const t=performance.now()/1000,T=$('tour'),o=picked2(),K=sizeOf().k;
+ if(T){T.style.display=o?'':'none';if(o){const[x,y]=pos(o),[a,b]=knob(o),n=T.firstElementChild,r=isL(o)?aim(o):toScr(o.a),z=isL(o)?geo(o).x*K+2:0;for(const[k,v]of[['x1',x+Math.cos(r)*z],['y1',y+Math.sin(r)*z],['x2',a],['y2',b]])n.setAttribute(k,v);n.nextElementSibling.setAttribute('transform',`translate(${a} ${b})`);T.setAttribute('aria-valuenow',Math.round(r/DEG));T.setAttribute('aria-valuetext',isL(o)&&o.a==null?'Vise '+(mark4(o).n||'le personnage'):Math.round(r/DEG)+' degrés')}}
+ {const Z=$('torche'),on=o&&isL(o);if(Z){Z.style.display=on?'':'none';if(on){const[a,b]=torche(o),v=faisceau(o);Z.setAttribute('transform',`translate(${a} ${b})`);Z.lastElementChild.textContent=hold?.k==='torche'&&hold.m?v+'°':'';Z.setAttribute('aria-valuemin',MO[mod(o)][1]);Z.setAttribute('aria-valuemax',MO[mod(o)][2]);Z.setAttribute('aria-valuenow',v)}}}
+ for(const l of S.lamps){const E=els[l.id];if(!E)continue;
+  const[x,y]=pos(l),a=aim(l),G=geo(l),f=fiche(l),R=Math.hypot(W,H)*.58*clamp(F.z,.5,3)*clamp((f.w/100)**.12,.8,1.35),w=Math.min(faisceau(l)/2,179)*DEG,q=out(l,t),c=css(q.c),X=G.x*K,Y=G.m==='lant'?0:G.hw*K;
+  E.g.setAttribute('transform',`translate(${x} ${y})`);E.o.setAttribute('transform',`rotate(${a*180/Math.PI})`);E.z.setAttribute('transform',`scale(${K})`);E.r.setAttribute('r',6+23*K*Math.max(1,G.s));
+  // Le faisceau part de toute la largeur de la source ; une source douce ajoute une pénombre autour.
+  const C=Math.cos(a),D=Math.sin(a),p=(u,v)=>`${x+C*u-D*v} ${y+D*u+C*v}`,Q=ecran(l),X1=Q?Q.u*K:X,Y1=Q?Q.h*K:Y,cone=w=>`M${p(X1,-Y1)}L${p(X1+Math.cos(w)*R,-Y1-Math.sin(w)*R)}A${R} ${R} 0 ${w>Math.PI/2?1:0} 1 ${p(X1+Math.cos(w)*R,Y1+Math.sin(w)*R)}L${p(X1,Y1)}Z`,doux=Q?Q.doux:G.m==='soft'||G.m==='lant'||G.f==='panneau',w1=Q?Q.w:w,v0=q.v*2**-perteG(l),v1=q.v*2**-perte(l);
+  // Avec un cadre, la lumière va d'abord jusqu'à la toile, puis repart de toute la surface éclairée.
+  E.c.setAttribute('d',Q?`M${p(X,-Y)}L${p(X1,-Y1)}L${p(X1,Y1)}L${p(X,Y)}Z`:'');E.c.setAttribute('opacity',v0?.12+v0*.68:0);
+  E.b.setAttribute('d',cone(w1));E.p.setAttribute('d',doux?cone(Math.min(w1+.24,3.12)):'');E.p.setAttribute('opacity',v1?.05+v1*.2:0);
+  E.d.setAttribute('cx',x);E.d.setAttribute('cy',y);E.d.setAttribute('r',R);
+  for(const s of E.d.children)s.setAttribute('stop-color',c);
+  E.b.setAttribute('opacity',v1?.12+v1*.68:0);
+  for(const e of E.e)e.setAttribute('fill',q.v?c:'#4a2a34');
+  E.r.setAttribute('opacity',(modif?cur?.l===l.id:S.sel.includes(l.id))?1:0);
+  E.g.setAttribute('aria-pressed',S.sel.includes(l.id));
+  E.n.textContent=head(l);E.v.textContent=(given(l)&&!A.s&&!A.m?given(l)+' · ':'')+(A.m?'':stateOf(l));
+ }
+}
+function toggle(id){S.sel=S.sel.includes(id)?S.sel.filter(i=>i!==id):[...S.sel,id];if(S.sel.includes(id))touche(id);ui();labels()}
+function bind(g,l){
+ g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle(l.id)}};
+}
+
+/* réglages */
+const grad={ct:l=>{const[a,b]=l,s=[0,.25,.5,.75,1];return`linear-gradient(90deg,${s.map(p=>css(kel(a+(b-a)*p)))})`},gm:'linear-gradient(90deg,#d85fc0,#e9e6e2,#66c466)',h:'linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)'};
+const under=i=>i>=99.5?'Au maximum':i<=0?'À zéro':Math.log2(100/i).toFixed(1).replace('.',',')+' diaph sous le max';
+/* La référence passe devant partout ; un nom donné à la main (« Face ») vient en second. */
+const known=l=>!!l.model&&l.model!=='Bluetooth',auto=l=>[l.brand,l.model].some(t=>t&&(l.name===t||l.name.replace(/ \d+$/,'')===t));
+const head=l=>auto(l)||!known(l)?l.name:l.model,given=l=>auto(l)||!known(l)?'':l.name,tag=l=>head(l)+(given(l)?` (${given(l)})`:'');
+/* marge : de combien on peut monter toutes les lampes ensemble, sans changer l'équilibre, avant que la plus haute n'arrive à 100 % */
+const roomOf=l=>Math.max(0,Math.log2(100/Math.max(.1,l.i*S.gm/100))),dia=v=>{const t=Math.floor(v*10+.05)/10;return'+'+t.toFixed(1).replace('.',',')+(t>=2?' diaphs':' diaph')};
+function margin(){const on=S.lamps.filter(l=>l.on&&l.i>0&&S.gm>0).map(l=>({l,v:roomOf(l)})).sort((a,b)=>a.v-b.v);if(!on.length)return null;
+ const v=on[0].v,top=on.filter(o=>o.v-v<.05),next=on.find(o=>o.v-v>=.05);return{on,v,top,next,who:top.length>2?top.length+' lampes bloquent':top.map(o=>tag(o.l)).join(' et ')+(top.length>1?' bloquent':' bloque')}}
+let margeWas='';
+function showMargin(){const m=margin(),who=m&&esc(m.who).replace(/ bloque(nt)?$/,'<span class="mb">$&</span>'),h=!m?'Marge : aucune lampe allumée':m.v<.05?`<b>Aucune marge</b><span class="m1"> · </span><span class="mw">${who}</span>`:`<span class="m1">Marge </span><b>${dia(m.v)}</b><span class="m1"> · </span><span class="mw">${who}</span>`;if(h===margeWas)return;margeWas=h;$('marge').innerHTML=h;if(dlg.open&&$('mg'))marginBox()}
+const TT=['1','1,1','1,2','1,4','1,6','1,8','2','2,2','2,5','2,8','3,2','3,5','4','4,5','5','5,6','6,3','7,1','8','9','10','11','13','14','16','18','20','22','25','29','32'];
+function marginBox(){const m=margin(),off=S.lamps.filter(l=>!m?.on.some(o=>o.l===l)),i=clamp(+(LS.get('regie-optique')??9),0,TT.length-1);
+ const to=m?Math.floor(m.v*3+.05):0,end=i+to;
+ dialog(`<div id="mg"><h2>Marge de toutes les lampes</h2>${m?`<p class="grand">${m.v<.05?'Aucune':dia(m.v)}</p><p class="sub">${esc(m.who)}, à ${Math.round(m.top[0].l.i*S.gm/100)} %.${m.next?` Sans ${m.top.length>1?'elles':'elle'} : ${dia(m.next.v)}.`:''}</p>
+ <div class="optique"><label for="tt">Optique à</label><select id="tt">${TT.map((t,n)=>`<option value="${n}" ${n===i?'selected':''}>${t}</option>`).join('')}</select><b>${to?end<TT.length?'fermer jusqu’à '+TT[end]:'fermer au-delà de '+TT.at(-1):m.v<.05?'ne peut pas fermer':'moins d’un tiers, garder '+TT[i]}</b></div>`:'<p class="sub">Aucune lampe allumée.</p>'}
+ ${(m?.on||[]).map(o=>`<div class="hit"><div>${esc(tag(o.l))}<p class="sub">${Math.round(o.l.i*S.gm/100)} %${m.top.includes(o)?', c’est elle qui limite':''}</p></div><b>${o.v<.05?'Au maximum':dia(o.v)}</b></div>`).join('')}${off.map(l=>`<div class="hit"><div>${esc(tag(l))}<p class="sub">Éteinte, pas comptée</p></div></div>`).join('')}
+ <p class="sub" style="margin-top:12px">Calculé sur les pourcentages, en montant tout ensemble. À confirmer à la cellule.</p><div class="row" style="margin-top:16px"><button data-x="no">Fermer</button></div></div>`,()=>{});
+ if($('tt'))$('tt').onchange=e=>{LS.set('regie-optique',+e.target.value);marginBox();$('tt').focus()}}
+const setOut=(id,v)=>{$(id+'o').textContent=fmt(id,v);if(id==='f_i')$('f_iu').textContent=under(+v)};
+const fader=(id,n,v,a,b,u,t,big)=>`<div class="f${big?' big':''}"><label for="${id}">${big?`<span>${n}<small id="${id}u">${under(v)}</small></span>`:n}<output id="${id}o">${fmt(id,v)}</output></label><input type="range" id="${id}" data-k="${id.slice(2)}" min="${a}" max="${b}" step="${u}" value="${v}" style="--v:${100*(v-a)/(b-a)}%${t?';--t:'+t:''}"></div>`;
+const fmt=(id,v)=>({f_i:v=>Math.round(v)+' %',f_ct:v=>Math.round(v)+' K',f_gm:v=>v==0?'Neutre':Math.abs(v)+(v>0?' vert':' magenta'),f_h:v=>Math.round(v)+'°',f_s:v=>Math.round(v)+' %',f_sp:v=>Math.round(v)+' %',e_h:v=>Math.round(v)+'°',e_k:v=>Math.round(v)+' K'}[id]||(v=>Math.round(v)+' %'))(+v);
+// Pas d'intensité : en diaph (×2 ou ÷2 de lumière) ou en pour cent.
+let unit=LS.get('regie-pas')==='pc'?'pc':'diaph',cat=null,edit=null,chip=0;
+const stepsRow=()=>{const d=unit==='diaph',B=d?[[-1,'−1'],[-.5,'−½'],[.5,'+½'],[1,'+1']]:[[-10,'−10'],[-1,'−1'],[1,'+1'],[10,'+10']];
+ const b=([v,t])=>`<button data-d="${v}" aria-label="${v<0?'Baisser':'Monter'} de ${Math.abs(v)===.5?'un demi':Math.abs(v)} ${d?'diaph':'pour cent'}">${t}</button>`;
+ return`<div class="steps">${b(B[0])}${b(B[1])}<button class="unit" data-a="unit" aria-label="Pas en ${d?'diaph, passer en pour cent':'pour cent, passer en diaph'}">${d?'<b>diaph</b><span>%</span>':'<span>diaph</span><b>%</b>'}</button>${b(B[2])}${b(B[3])}</div>`};
+function nudge(v){const stop=[];for(const l of picked()){
+ if(unit==='pc'){l.i=clamp(Math.round(l.i)+v,0,100);if(l.i)l.on=true;continue}
+ if(l.i<=0){if(v>0){l.i=1;l.on=true}continue}
+ const x=l.i*2**v;if(x>100.5)stop.push(tag(l));l.i=clamp(x,1,100);if(v>0)l.on=true}
+ if(stop.length)note('Au maximum : '+stop.join(', '))}
+function panel(){
+ const p=picked(),P=$('panel'),l=p[0];
+ if(!l&&!S.lamps.length){P.innerHTML=`<div><h2>Plan vide</h2><p class="sub">${freeNodes().length?'Tes lampes sont toujours là :':`Ajoute une lampe depuis Réglages, en haut à droite, puis « Mes lampes ».`}</p></div>${aside()}`;return}
+ if(!l){douce=false;P.innerHTML=aside();return}
+ if(douce)return diffusion(p);
+ const col=p.some(x=>x.c),noc=p.filter(x=>!x.c),gmOk=p.some(x=>x.g),mode=l.mode,K=[Math.min(...p.map(x=>x.k[0])),Math.max(...p.map(x=>x.k[1]))];
+ const warn=mode!=='cct'&&noc.length?`<p class="sub">Sans couleur, garde son blanc : ${esc(noc.map(tag).join(', '))}.</p>`:'';
+ const own=S.fxs.find(f=>f.id===l.fx);if(mode==='fx'&&edit&&own?.id===edit)return editor(own);edit=null;
+ const ct=cat||(own?'Perso':Object.keys(FX).find(k=>FX[k][l.fx]))||'Nature',lit=p.some(x=>x.on),lost=p.length===1&&l.ad&&!nodeOf(l),k=link(l);
+ P.innerHTML=`<div class="hd"><div><h2>${p.length>1?p.length+' lampes':esc(head(l))}</h2><p class="sub">${p.length>1?esc(p.map(tag).join(', ')):esc([given(l),filtres(l)||l.brand].filter(Boolean).join(' · '))+(l.ad?live(l)?', connectée':'':', simulée')}</p></div><button class="tight" data-a="on" aria-pressed="${lit}">${lit?'Allumée':'Éteinte'}</button><button class="x" data-a="none" aria-label="Fermer les réglages">✕</button></div>
+ ${p.length===1&&live(l)&&k?.unsure?'<div><p class="sub" style="margin-bottom:8px">Connectée, mais la lampe ne confirme pas. Si elle n’obéit pas, reconnecte-la.</p><div class="row"><button data-a="again">Reconnecter</button></div></div>':''}
+ ${p.length===1&&l.ad&&!live(l)?`<div><p class="sub" style="margin-bottom:8px">${lost?'Cette lampe n’est plus appairée ici. Ses scènes sont gardées.':k?.gone?'Vérifie que le Bluetooth '+AP+' et la lampe sont allumés, puis « Connecter ».':k?.pick?'La régie la cherche toujours. Si elle ne revient pas, vérifie que le Bluetooth '+AP+' et la lampe sont allumés, puis « Connecter ».':k?.loop?'Lampe perdue. La régie la cherche et remettra ce réglage dès son retour.':k?.busy?'Connexion en cours…':'Hors ligne. Les réglages partiront à la connexion.'}</p><div class="row">${!lost?`<button ${(k?.busy||k?.loop)&&!k.pick?'':'class="main"'} data-a="con">Connecter</button>`:''}${lost?freeNodes().map(n=>`<button class="main" data-n="${n.addr}">Utiliser ${esc(n.label||'la lampe '+n.addr)}</button>`).join(''):''}${lost?'<button data-a="again">Connecter la lampe</button>':''}</div></div>`:''}
+ ${fader('f_i','Intensité',l.i,0,100,1,"",1)}
+ ${stepsRow()}
+ ${mode==='cct'?(K[0]===K[1]?`<p class="sub">Blanc fixe à ${K[0]} K.</p>`:fader('f_ct','Température',l.ct,K[0],K[1],50,grad.ct(K))+`<div class="row k">${[2700,3200,4300,5600,6500].map(k=>`<button data-c="${k}">${k}</button>`).join('')}</div>`)+(gmOk?fader('f_gm','<span>Vert / magenta</span>',l.gm,-10,10,1,grad.gm).replace('class="f"','class="f fin"'):''):''}
+ ${mode==='hsi'?fader('f_h','Teinte',l.h,0,360,1,grad.h)+fader('f_s','Saturation',l.s,0,100,1,`linear-gradient(90deg,#fff,${css(hs(l.h,100))})`)+warn:''}
+ ${mode==='fx'?`<div class="seg cats">${[...Object.keys(FX),'Perso'].map(k=>`<button data-t="${k}" aria-pressed="${ct===k}">${k}</button>`).join('')}</div>
+ <div class="row">${(ct==='Perso'?S.fxs.map(f=>[f.id,f.n]):Object.entries(FX[ct])).map(([k,n])=>`<button data-f="${esc(k)}" aria-pressed="${l.fx===k}">${esc(n)}</button>`).join('')}${ct==='Perso'?'<button data-a="fxnew">+ Créer un effet</button>':''}</div>
+ ${own&&ct==='Perso'?'<button data-a="fxedit">Modifier cet effet</button>':''}${FLASH.includes(l.fx)?'<p class="sub">Flashs rapides : préviens l’équipe, certaines personnes y sont sensibles.</p>':''}`+fader('f_sp','Vitesse',l.sp,0,100,1)+fader('f_dp','Contraste',l.dp??100,0,100,1):''}
+ <div class="modes"><div class="seg"><button data-m="cct" aria-pressed="${mode==='cct'}">Blanc</button><button data-m="hsi" aria-pressed="${mode==='hsi'}" ${col?'':'disabled'}>Couleur</button><button data-m="fx" aria-pressed="${mode==='fx'}">Effet</button></div><button data-a="diff" class="dif${p.some(garni)?' on':''}">Diffusion<span aria-hidden="true">›</span></button></div>
+ <div class="row">${p.length===1&&!l.ad&&canBT?'<button class="main" data-a="relier">Connecter</button>':''}${p.length>1?'<button data-a="group">Créer un groupe</button>':'<button data-a="ren">Renommer</button>'}<button data-a="del">Retirer du plan</button>${p.length===1&&nodeOf(l)?'<button data-a="free">Libérer la lampe</button>':''}</div>`;
+}
+function editor(f){chip=clamp(chip,0,f.cols.length-1);const c=f.cols[chip],white=c.h==null;
+ $('panel').innerHTML=`<div class="hd"><div><h2>${esc(f.n)}</h2><p class="sub">Règle en regardant la lampe ou le plan.</p></div><button class="main tight" data-a="fxok">Terminé</button></div>
+ <div class="row">${Object.entries(MV).map(([k,n])=>`<button data-v="${k}" aria-pressed="${f.mv===k}">${n}</button>`).join('')}</div>
+ ${fader('e_sp','Vitesse',f.sp,0,100,1)}${f.mv==='fix'?'':fader('e_dp','Contraste',f.dp,0,100,1)+fader('e_rnd','Hasard',f.rnd,0,100,1)}${f.mv!=='fix'||f.cols.length>1?fader('e_soft','Douceur',f.soft,0,100,1):''}
+ <div class="chips" role="group" aria-label="Couleurs de l’effet">${f.cols.map((c,i)=>`<button data-i="${i}" aria-label="Couleur ${i+1}" aria-pressed="${i===chip}" style="background:${css(c.h==null?kel(c.k):hs(c.h,c.s))}"></button>`).join('')}${f.cols.length<4?'<button data-a="cadd" aria-label="Ajouter une couleur">+</button>':''}</div>
+ <div class="seg"><button data-w="1" aria-pressed="${white}">Blanc</button><button data-w="0" aria-pressed="${!white}">Couleur</button></div>
+ ${white?fader('e_k','Température',c.k,2500,8500,50,grad.ct([2500,8500])):fader('e_h','Teinte',c.h,0,360,1,grad.h)+fader('e_s','Saturation',c.s,0,100,1)}
+ ${f.cols.length>1?`<div class="row">${Object.entries(CM).map(([k,n])=>`<button data-o="${k}" aria-pressed="${f.cm===k}">${n}</button>`).join('')}</div>`:''}
+ <div class="row">${f.cols.length>1?'<button data-a="cdel">Retirer la couleur</button>':''}<button data-a="fxren">Renommer</button><button data-a="fxdel">Supprimer l’effet</button></div>`}
+function editPut(k,v){const f=S.fxs.find(f=>f.id===edit);if(!f)return;S.scene=null;
+ if(k==='sp'||k==='dp'){f[k]=v;for(const l of picked())if(l.fx===f.id)l[k]=v}else if(k==='rnd'||k==='soft')f[k]=v;
+ else{f.cols[chip][k]=v;const c=f.cols[chip],b=document.querySelector(`.chips [data-i="${chip}"]`);if(b)b.style.background=css(c.h==null?kel(c.k):hs(c.h,c.s))}paint();save()}
+function editClick(D,a){const f=S.fxs.find(f=>f.id===edit);
+ if(a==='fxok'){edit=null;return ui()}
+ if(a==='fxren')return ask('Renommer l’effet','Nom',f.n,n=>{mark();f.n=n;ui()});
+ if(D.i!=null){chip=+D.i;return panel()}
+ if(a==='fxdel')return dialog(`<h2>Supprimer « ${esc(f.n)} » ?</h2><p class="sub">Les lampes et les scènes qui l’utilisent passeront en blanc.</p><div class="row" style="margin-top:16px"><button class="main" data-x="yes">Supprimer</button><button data-x="no">Garder</button></div>`,x=>{if(x!=='yes')return;mark();S.fxs=S.fxs.filter(q=>q!==f);for(const l of[...S.lamps,...S.scenes.flatMap(s=>s.l)])if(l.fx===f.id){l.fx='feu';if(l.mode==='fx')l.mode='cct'}edit=null;ui()});
+ mark();S.scene=null;
+ if(D.v)f.mv=D.v;if(D.o)f.cm=D.o;if(D.w!=null)f.cols[chip]=+D.w?{k:4300}:{h:chip*90%360,s:100};
+ if(a==='cadd'){f.cols.push({h:(f.cols.length*90+20)%360,s:100});chip=f.cols.length-1}
+ if(a==='cdel'){f.cols.splice(chip,1);chip=0}
+ ui()}
+const fill=t=>t.style.setProperty('--v',100*(t.value-t.min)/(t.max-t.min)+'%');
+function put(k,v){anim=null;S.scene=null;for(const l of picked()){
+ if(k==='ct')l.ct=clamp(v,...l.k);else if(k==='gm'){if(l.g)l.gm=v}
+ else if(k==='h'||k==='s'){if(l.c)l[k]=v}else l[k]=v;
+ if(k==='i'&&v>0)l.on=true}
+ paint();save()}
+const P=$('panel');
+let sliding=null;
+if(matchMedia('(pointer:coarse)').matches){document.documentElement.classList.add('tact');
+ const end=e=>{if(!sliding||e.pointerId!==sliding.id)return;const t=sliding.on&&$(sliding.t);sliding=null;t?.dispatchEvent(new Event('change',{bubbles:true}))};
+ document.addEventListener('pointerdown',e=>{if(sliding||e.target.closest('button,select'))return;const t=e.target.closest('.f,.gm')?.querySelector('input[type=range]');if(t)sliding={id:e.pointerId,t:t.id,x:e.clientX,v:+t.value,on:false}});
+ document.addEventListener('pointermove',e=>{const d=sliding,t=d&&e.pointerId===d.id&&$(d.t);if(!t)return;const dx=e.clientX-d.x;if(!d.on){if(Math.abs(dx)<6)return;d.on=true;d.x=e.clientX;mark();return}
+  const a=+t.min,b=+t.max,s=+t.step||1,v=clamp(a+Math.round((d.v+dx/Math.max(120,t.clientWidth-42)*(b-a)-a)/s)*s,a,b);if(v!==+t.value){t.value=v;t.dispatchEvent(new Event('input',{bubbles:true}))}});
+ for(const n of['pointerup','pointercancel'])document.addEventListener(n,end)}
+P.addEventListener('pointerdown',e=>{if(e.target.type==='range')mark()});
+P.addEventListener('keydown',e=>{if(e.target.type==='range'&&/^(Arrow|Page|Home|End)/.test(e.key)&&!e.repeat)mark()});
+P.addEventListener('input',e=>{const t=e.target;if(t.dataset.g)return regleG(t,picked());if(!t.dataset.k)return;(t.id[0]==='e'?editPut:put)(t.dataset.k,+t.value);fill(t);setOut(t.id,t.value);
+ if(t.id==='f_h')$('f_s').style.setProperty('--t',`linear-gradient(90deg,#fff,${css(hs(+t.value,100))})`);scenes()});
+P.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset,a=D.a;if(D.e!=null)return diffAt(D.e);if(a==='diff'||a==='diffok'){douce=a==='diff';dos='';panel();return P.scrollTo(0,0)}
+ if(a==='all'){S.sel=S.lamps.map(l=>l.id);return ui()}
+ if(a==='none'){S.sel=[];edit=null;return ui()}
+ if(a==='group')return ask('Nouveau groupe','Nom du groupe','Groupe '+(S.groups.length+1),n=>{mark();S.groups.push({n,ids:[...S.sel]});ui()});
+ if(a==='ren'){const l=picked()[0];return ask('Renommer la lampe','Nom',given(l)||l.name,n=>{mark();l.name=n;const q=nodeOf(l);if(q){q.label=n;net.save()}build();ui()})}
+ if(edit)return editClick(D,a);
+ if(a==='unit'){unit=unit==='pc'?'diaph':'pc';LS.set('regie-pas',unit);panel();return P.querySelector('.unit').focus()}
+ if(D.t){cat=D.t;return panel()}
+ if(a==='fxedit'){edit=picked()[0].fx;chip=0;return panel()}
+ if(a==='again')return plug(picked()[0].ad);
+ if(D.p)return newLamp(nodeAt(+D.p));
+ if(D.n){mark();picked()[0].ad=+D.n;ui();return refresh()}
+ if(a==='con')return plug(picked()[0].ad);
+ if(a==='relier')return relie(picked()[0]);
+ if(a==='free')return freeAsk(picked()[0].ad);
+ mark();anim=null;S.scene=null;
+ if(D.d)nudge(+D.d);
+ if(D.c)put('ct',+D.c);if(D.f){const f=S.fxs.find(f=>f.id===D.f);put('fx',D.f);put('sp',f?f.sp:50);put('dp',f?f.dp:100);cat=null}
+ if(a==='fxnew'){const f={id:'x'+Date.now().toString(36),n:'Effet '+(S.fxs.length+1),mv:'flick',cols:[{h:18,s:95},{h:40,s:70}],cm:'level',rnd:40,soft:50,sp:50,dp:70};S.fxs.push(f);for(const l of picked())Object.assign(l,{mode:'fx',fx:f.id,sp:f.sp,dp:f.dp});edit=f.id;chip=0;cat=null}
+ if(D.m)for(const l of picked())if(D.m!=='hsi'||l.c)l.mode=D.m;
+ if(a==='on'){const v=!picked().some(l=>l.on);for(const l of picked())l.on=v}
+ if(a==='del'){S.lamps=S.lamps.filter(l=>!S.sel.includes(l.id));for(const g of S.groups)g.ids=g.ids.filter(i=>!S.sel.includes(i));S.groups=S.groups.filter(g=>g.ids.length);S.sel=[];build();note('Lampe retirée. La flèche en haut la remet.')}
+ ui()});
+
+/* groupes, scènes, général */
+function groups(){const same=ids=>ids.length===S.sel.length&&ids.every(i=>S.sel.includes(i)),all=S.lamps.map(l=>l.id);
+ $('sel').innerHTML=`<button data-g="all" aria-pressed="${same(all)&&all.length>0}">Tout</button><button data-g="none" ${S.sel.length?'':'disabled'}>Aucune</button>`+S.groups.map((g,n)=>`<button data-g="${n}" aria-pressed="${same(g.ids)}">${esc(g.n)}</button>`).join('')}
+$('sel').onclick=e=>{const g=e.target.closest('button')?.dataset.g;if(g==null)return;S.sel=g==='all'?S.lamps.map(l=>l.id):g==='none'?[]:[...S.groups[g].ids];ui()};
+function scenes(){$('scenes').innerHTML=S.scenes.map((s,n)=>`<button data-s="${n}" aria-pressed="${S.scene===n}">${esc(s.n)}</button>`).join('')+(S.scene!=null?'<button data-s="edit">Modifier</button>':S.scenes[lastS]?`<button data-s="upd">Mettre à jour « ${esc(S.scenes[lastS].n)} »</button>`:'')+'<button data-s="new">+ Enregistrer</button>';
+ $('gm').value=S.gm;$('gmv').textContent=S.gm+' %';fill($('gm'));
+ $('bo').setAttribute('aria-pressed',S.bo);$('bo').textContent=S.bo?'Rétablir':'Noir'}
+$('scenes').onclick=e=>{const s=e.target.closest('button')?.dataset.s;if(s==null)return;
+ if(s==='upd'){mark();S.scenes[lastS].l=S.lamps.map(look);S.scene=lastS;ui();return note('Scène mise à jour.')}
+ if(s==='new')return ask('Enregistrer la scène','Nom de la scène','Scène '+(S.scenes.length+1),n=>{mark();S.scenes.push({n,l:S.lamps.map(look)});S.scene=S.scenes.length-1;ui()});
+ if(s==='edit'){const n=S.scene;dialog(`<h2>${esc(S.scenes[n].n)}</h2><div class="row"><button data-x="ren">Renommer</button><button data-x="del">Supprimer</button><button data-x="no">Fermer</button></div>`,x=>{
+  if(x==='del'){mark();S.scenes.splice(n,1);S.scene=lastS=null;ui()}
+  if(x==='ren')ask('Renommer la scène','Nom',S.scenes[n].n,v=>{mark();S.scenes[n].n=v;ui()})});return}
+ mark();recall(+s)};
+let anim=null;
+/* durée du fondu : quelques valeurs prêtes, plus une au choix */
+const fd=$('fade'),secs=v=>v<60?String(v).replace('.',',')+' s':Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0');
+function setFade(v){let o=[...fd.options].find(o=>o.value===String(v));if(!o){fd.querySelector('[data-p]')?.remove();o=new Option(secs(v),v);o.dataset.p=1;fd.add(o,fd.options[fd.options.length-1])}fd.value=String(v);LS.set('regie-fondu',v)}
+{const v=LS.get('regie-fondu');setFade(typeof v==='number'&&v>=0&&v<=3600?v:3)}
+fd.onchange=()=>{if(fd.value!=='x')return setFade(+fd.value);const old=LS.get('regie-fondu')??3;fd.value=String(old);
+ dialog(`<h2>Fondu personnalisé</h2><form id="frm"><label for="nm">Durée en secondes</label><input id="nm" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="15" value="${fd.querySelector('[data-p]')?.value.replace('.',',')||''}"><p class="sub" id="fdm" role="status" style="margin:-8px 0 14px">90 secondes font 1 min 30. Une heure au plus.</p><div class="row"><button type="button" data-x="no">Fermer</button><button class="main">Valider</button></div></form>`,null);
+ $('nm').select();$('frm').onsubmit=e=>{e.preventDefault();const v=Math.round(parseFloat($('nm').value.replace(',','.'))*10)/10;if(!(v>=0&&v<=3600)){$('fdm').textContent='Tape un nombre de secondes, entre 0 et 3600.';return $('nm').select()}dlg.close();setFade(v)}};
+function recall(n){const T=+$('fade').value*1000,t=performance.now()/1000;S.scene=lastS=n;edit=null;const a=[];
+ for(const to of S.scenes[n].l){const l=S.lamps.find(x=>x.id===to.id);if(!l)continue;
+  // Rappel pendant un fondu : on repart de la lumière du moment.
+  const snap=l.on?blend(l,t,false):null,from=look(l);if(!l.on)from.i=0;const off=!to.on;
+  a.push({l,from,to,off,snap,mix:!!snap||off||!from.i||from.mode!==to.mode||to.mode==='fx'})}
+ for(const{l,to}of a)Object.assign(l,{mode:to.mode,fx:to.fx,on:true});
+ anim={t0:performance.now(),T,a};step();ui()}
+function step(){if(!anim)return;const p=anim.p=anim.T?clamp((performance.now()-anim.t0)/anim.T,0,1):1;
+ for(const{l,from,to,off}of anim.a){for(const k of['i','ct','gm','s','sp','dp'])l[k]=from[k]+((k==='i'&&off?0:to[k]??from[k])-from[k])*p;
+  l.h=(from.h+(((to.h-from.h)%360+540)%360-180)*p+360)%360;
+  if(p===1){Object.assign(l,to)}}
+ if(p===1){anim=null;panel();save()}}
+$('marge').onclick=()=>marginBox();
+$('gm').onpointerdown=mark;$('gm').oninput=e=>{S.gm=+e.target.value;scenes();paint();save()};
+$('bo').onclick=()=>{S.bo=!S.bo;scenes();paint();save()};
+$('undo').onclick=()=>{const h=hist.pop();if(!h)return;const bo=S.bo;anim=null;S=norm(JSON.parse(h));S.bo=bo;$('undo').disabled=!hist.length;build();ui()};
+
+/* dialogues */
+let onx;const dlg=$('dlg');
+function dialog(h,f){dlg.innerHTML=h;onx=f;if(!dlg.open)dlg.showModal()}
+dlg.onclick=e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;const f=onx;if(!x.startsWith('add'))dlg.close();f?.(x)};
+function ask(t,lab,v,f){dialog(`<h2>${t}</h2><form id="frm"><label for="nm">${lab}</label><input id="nm" maxlength="24" autocomplete="off" value="${esc(v)}"><div class="row"><button type="button" data-x="no">Fermer</button><button class="main">Valider</button></div></form>`,null);
+ $('nm').select();$('frm').onsubmit=e=>{e.preventDefault();const n=$('nm').value.trim();if(n){dlg.close();f(n)}}}
+// « Reconnecter » n'apparaît que si une lampe attend un geste ; les réglages restent toujours accessibles.
+const findSays=word=>{const b=$('find');b.hidden=!word;b.textContent=word?'Reconnecter':'';$('regl').classList.toggle('main',!S.lamps.length)};
+const menu=on=>{const m=$('menu'),r=document.querySelector('header').getBoundingClientRect();m.hidden=!on;m.firstElementChild.style.cssText=`outline:none;top:${r.bottom+6}px;right:${innerWidth-r.right}px`;if(on)m.firstElementChild.focus({preventScroll:true})};
+$('find').onclick=()=>{const w=canBT?waiting():[];if(w.length&&!job)plug(w.length===1?w[0]:null);else finder()};$('regl').onclick=()=>menu(true);
+$('menu').onclick=e=>{const r=e.target.closest('button')?.dataset.r;if(!r&&e.target!==$('menu'))return;menu(false);if(r==='decor')setModif(true);if(r==='feu')planFeu();if(r==='lampes')canBT?finder():aide()};
+$('menu').onkeydown=e=>{if(e.key==='Escape'){menu(false);$('regl').focus()}};
+// Place libre : le point du plan le plus loin des autres lampes, sans marcher sur le personnage.
+function freeSpot(){let best=[.5,.85],far=-1;for(let x=.1;x<.95;x+=.08)for(let y=.14;y<.9;y+=.07){const d=Math.min(Math.hypot(x-.5,y-.5)-.08,...S.lamps.map(l=>Math.hypot(l.x-x,l.y-y)),...S.deco.filter(o=>o.t==='cam'||o.t==='perso').map(o=>Math.hypot(o.x-x,o.y-y)-.04));if(d>far+1e-6){far=d;best=[x,y]}}return best}
+function addSim({b,m,k,c,g,f}){mark();const n=S.lamps.filter(l=>l.brand===b&&l.model===m).length;let id='s'+Date.now().toString(36);while(S.lamps.some(l=>l.id===id))id+='b';
+ const l=L(id,n?m+' '+(n+1):m,b,m,...freeSpot(),[...k],c,g,f==='tube'?1:0,{i:50});l.ct=Math.min(Math.max(l.ct,k[0]),k[1]);S.lamps.push(l);S.sel=[id];S.scene=null;V=null;if(modif)cur={l:id};build();ui();atelier();return l}
+let marque='SmallRig',cherche='';
+const vignette=c=>`<svg class="vig" viewBox="-34 -34 68 68" aria-hidden="true">${dessin({brand:c.b,model:c.m,t:c.f==='tube'?1:0})}</svg>`;
+function simFind(msg){dialog(`<h2>Catalogue de lampes</h2><p class="sub" id="dm" role="status">${esc(msg||'Une lampe simulée se règle comme une vraie, sans rien allumer.')}</p><input id="quoi" type="search" autocomplete="off" autocorrect="off" aria-label="Chercher une lampe" placeholder="Chercher : 220, tube, Nanlite…" value="${esc(cherche)}" style="margin:12px 0 0"><div class="puces" autofocus tabindex="-1" style="margin-top:12px">${[...new Set(CAT.map(c=>c.b))].map(b=>`<button data-x="addm${b}" aria-pressed="${b===marque}">${b}</button>`).join('')}</div>
+ <div class="defile" id="trouve" tabindex="-1">${trouve()}</div><div class="row" style="margin-top:16px">${canBT&&!modif?'<button data-x="addback">Retour</button>':''}<button class="main" data-x="no">Terminé</button></div>`,x=>{
+ if(x==='addback')return finder();if(x.startsWith('addm')){marque=x.slice(4);cherche='';const g=dlg.querySelector('.puces').scrollLeft;simFind();return void(dlg.querySelector('.puces').scrollLeft=g)}
+ if(x.startsWith('addk')||x==='addlibre'){const l=addSim(x==='addlibre'?{b:'Autre',m:cherche.trim().slice(0,24),k:[2000,10000],c:1,g:1,f:'cob'}:CAT[+x.slice(4)]);$('dm').textContent=l.name+' ajoutée au plan.'}});
+ $('quoi').oninput=e=>{cherche=e.target.value;$('trouve').innerHTML=trouve();$('trouve').scrollTop=0}}
+// La recherche porte sur toutes les marques ; une lampe inconnue s'ajoute avec le nom tapé.
+const FORME={cob:'projecteur',tube:'tube',panneau:'panneau',poche:'de poche'},simple=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function trouve(){const Q=simple(cherche).split(/\s+/).filter(Boolean),L=CAT.map((c,i)=>[c,i]).filter(([c])=>{if(!Q.length)return c.b===marque;const t=simple(c.b+' '+c.m+' '+c.m.replace(/[ -]/g,'')+' '+c.w+' w '+FORME[c.f]);return Q.every(q=>t.includes(q))});
+ return L.slice(0,80).map(([c,i])=>`<div class="hit">${vignette(c)}<div>${Q.length?c.b+' ':''}${c.m}<p class="sub">${c.f==='tube'?c.len+' cm':c.f==='poche'?'De poche':c.w+' W'}, ${c.c?'blanc et couleur':c.k[0]===c.k[1]?c.k[0]+' K':'blanc réglable'}</p></div><button data-x="addk${i}" aria-label="Ajouter ${c.b} ${c.m}">Ajouter</button></div>`).join('')
+ +(cherche.trim()&&L.length<4?`<div class="hit"><div>« ${esc(cherche.trim().slice(0,24))} »<p class="sub">Autre lampe, à ce nom</p></div><button data-x="addlibre">Ajouter</button></div>`:'')}
+
+/* Relier une lampe du plan à une vraie : la place, les réglages, l'accessoire, les groupes et les scènes restent ; le modèle devient celui de la vraie. */
+function prend(l,a){const n=nodeAt(a);if(auto(l)||!known(l))l.name='SmallRig';l.ad=a;l.brand='SmallRig';l.model=n?.model||'Bluetooth';l.k=[2500,8500];l.c=l.g=1;l.t=0;l.ct=clamp(l.ct,...l.k)}
+function lier(l,a){if(l.ad===a){S.sel=[l.id];ui();refresh();return note(tag(l)+' est connectée.')}
+ const q=S.lamps.find(q=>q!==l&&q.ad===a),was=l.ad,nom=tag(l);mark();if(q){if(was)prend(q,was);else delete q.ad}prend(l,a);S.sel=[l.id];if(modif)cur={l:l.id};
+ dress();build();ui();atelier();refresh();save();note(q?'Lampes échangées.':nom===tag(l)?nom+' est reliée.':tag(l)+' prend la place de '+nom+'.')}
+function relie(l,msg){const N=net?.s.nodes||[],off=job?'disabled':'',R=l.ad&&nodeOf(l);
+ dialog(`<h2>Connecter ${esc(head(l))}</h2><p class="sub" id="dr" role="status" style="margin-bottom:14px">${esc(job||msg||(R?`Reliée à ${nodeRef(l.ad)}, ${live(l)?'connectée':'hors ligne'}. Tu peux en choisir une autre.`:'Choisis la vraie lampe à mettre à cette place, même d’un autre modèle. Elle prendra les réglages du plan.'))}</p>
+ ${N.filter(n=>n.addr!==l.ad).map(n=>{const a=n.addr,q=S.lamps.find(q=>q.ad===a);return`<div class="hit"><div>${esc(nodeRef(a))}<p class="sub">${links.get(a)?.ready?'Connectée':'Hors ligne'}${q?', à la place de '+esc(tag(q)):', libre'}</p></div><button class="tight ${q?'':'main'}" data-x="lier${a}" ${off}>${q?'Échanger':'Choisir'}</button></div>`}).join('')}
+ <p class="sub" style="margin-top:14px">Pour l’instant, la régie parle aux SmallRig. Les autres marques viendront après un essai sur une vraie lampe.</p>
+ <div class="row" style="margin-top:14px"><button class="main" data-x="cherche" ${off||(net?'':'disabled')}>Chercher en Bluetooth</button>${l.ad?'<button data-x="delie">Délier</button>':''}<button data-x="no">Fermer</button></div>`,x=>{
+  if(x==='cherche')return plug(null,l.id);
+  if(x==='delie'){mark();delete l.ad;build();ui();refresh();save();return note(tag(l)+' est de nouveau simulée.')}
+  if(x.startsWith('lier')){const a=+x.slice(4);lier(l,a);if(!links.get(a)?.ready)plug(a,l.id)}})}
+// Toutes les lampes du plan, avec leur état : la liste à dérouler en arrivant sur place.
+const aRelier=()=>dialog(`<h2>Lampes du plan</h2><p class="sub" style="margin-bottom:14px">Relie chacune à une vraie lampe. Raccourci : touche une lampe deux fois sur le plan.</p><div class="defile" autofocus tabindex="-1">${S.lamps.map((l,i)=>`<div class="hit"><div>${esc(tag(l))}<p class="sub">${l.ad?(live(l)?'Connectée':'Hors ligne'):'À relier'}</p></div><button class="tight ${l.ad?'':'main'}" data-x="addl${i}">${l.ad?'Changer':'Connecter'}</button></div>`).join('')}</div><div class="row" style="margin-top:16px"><button data-x="addback">Retour</button><button data-x="no">Fermer</button></div>`,x=>{if(x==='addback')return finder();if(x.startsWith('addl'))relie(S.lamps[+x.slice(4)])});
+// Deux touchers sur la même lampe. Le premier peut ouvrir les réglages et décaler le plan : seul l'endroit touché compte.
+let prems=null,avale=0;
+addEventListener('pointerup',e=>{const p=prems;prems=null;if(!p||!canBT||dlg.open||e.timeStamp-p.t>380||Math.hypot(e.clientX-p.x,e.clientY-p.y)>24)return;const l=S.lamps.find(l=>l.id===p.id);if(!l)return;avale=e.timeStamp+400;
+ setTimeout(()=>{prems=null;if(!S.lamps.includes(l))return;S.sel=[l.id];touche(l.id);if(modif)cur={l:l.id};ui();atelier();draw();relie(l)},0)},true);
+addEventListener('click',e=>{if(e.timeStamp<avale&&e.isTrusted){e.stopPropagation();e.preventDefault()}},true);
+// Plan de feu : un projet vide, pour préparer un tournage avec les lampes du catalogue.
+const planFeu=()=>ask('Nouveau plan de feu','Nom','Plan de feu '+(PJ.list.filter(p=>/^Plan de feu/.test(p.n)).length+1),n=>{const id=PJ.cur;addPj(n,{gm:100,bo:S.bo,sel:[],scene:null,lamps:[],groups:[],scenes:[],fxs:structuredClone(S.fxs)});if(PJ.cur===id)return;setModif(true);simFind('Ajoute les lampes de ton plan de feu.')});
+
+/* vraies lampes */
+// Page web sur iPhone ou iPad : seul Bluefy y donne le Bluetooth, et il se comporte comme l’app, sans cadre invisible.
+const IOS=!window.regieNatif&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const AP={iPhone:'de l’iPhone',iPad:'de l’iPad'}[window.regieNatif?.ap]||(IOS||!/Macintosh/.test(navigator.userAgent)?'de l’appareil':'du Mac');
+let btOff=false;const canBT=!!navigator.bluetooth&&typeof Mesh!=='undefined',MK='regie-mesh-v1',links=new Map();
+let net=null,job='',lines=[];
+// Le journal survit au rechargement : c'est souvent là qu'on en a besoin.
+const JK='regie-journal';{const v=LS.get(JK);if(Array.isArray(v))lines=v.slice(-200).map(String)}
+let logT;const keepLog=()=>{clearTimeout(logT);LS.set(JK,lines.slice(-200))},log=t=>{lines.push(new Date().toLocaleTimeString('fr-FR')+'  '+t);if(lines.length>300)lines.shift();clearTimeout(logT);logT=setTimeout(keepLog,1000)};
+addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 27'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
+if(canBT)try{net=new Mesh.Net({load(){const t=localStorage.getItem(MK);return t?JSON.parse(t):null},save(s){localStorage.setItem(MK,JSON.stringify(s))}});net.save()}catch(e){net=null;log('Enregistrement impossible : '+e.message)}
+const freeNodes=()=>(net?.s.nodes||[]).filter(n=>!S.lamps.some(l=>l.ad===n.addr));
+const nodeOf=l=>l.ad&&net?.s.nodes.find(n=>n.addr===l.ad)||null,link=l=>links.get(l.ad),live=l=>!!link(l)?.ready;
+// Adresses à reconnecter : celles du plan, ou toutes celles qu'on connaît si le plan n'en a aucune.
+const waiting=()=>{const idle=a=>{const k=links.get(a);return !k||k.pick&&!k.ready||!k.ready&&!k.busy&&!k.loop},r=S.lamps.filter(nodeOf).map(l=>l.ad);
+ return(r.length?r:[...links.values()].some(k=>k.ready)?[]:(net?.s.nodes||[]).map(n=>n.addr)).filter(idle)};
+// Modèles reconnus : nom commercial et plage de blanc du constructeur.
+// La lampe annonce « 100C » ou « 220B » : la fiche du catalogue donne le reste.
+const SPEC=new Proxy({},{get:(_,m)=>{const c=typeof m==='string'&&CAT.find(c=>c.b==='SmallRig'&&c.m==='RC '+m);return c?{name:c.m,k:c.k,c:c.c,g:c.g}:undefined}});
+function dress(){for(const l of S.lamps){const n=nodeOf(l);if(!n?.model)continue;n.model=n.model.replace(/_.*/,'');const m=SPEC[n.model];l.model=m?.name||n.model;if(m){l.k=[...m.k];l.c=m.c;l.g=m.g;l.ct=clamp(l.ct,...l.k);if(!l.c&&l.mode==='hsi')l.mode='cct';if(!l.g)l.gm=0}
+ // Nom automatique : la référence, numérotée s'il y a plusieurs lampes identiques.
+ if(l.name.replace(/ \d+$/,'')===l.brand){let i=1,t;do{t=l.model+(i>1?' '+i:'');i++}while(S.lamps.some(q=>q!==l&&q.name===t));l.name=t}
+ if(n.label!==l.name){n.label=l.name;net.save()}}}
+
+const aside=()=>freeNodes().map(n=>`<div class="hit"><div>${esc(nodeName(n.addr))}<p class="sub">Hors du plan, ${links.get(n.addr)?.ready?'connectée':'hors ligne'}</p></div><button class="tight" data-p="${n.addr}">Remettre au plan</button></div>`).join('');
+function status(){const r=S.lamps.filter(l=>l.ad),n=r.filter(live).length,s=n>1?'s':'';
+ $('net').textContent=!S.lamps.length?'Plan vide':!r.length?'Lampes simulées':!n?'Aucune lampe connectée':n<r.length?`${n} lampe${s} connectée${s} sur ${r.length}`:`${n} lampe${s} connectée${s}`;
+
+ if(btOff&&r.length)$('net').textContent='Bluetooth '+AP+' coupé';
+ const o=[...links.values()].filter(k=>k.ready&&!S.lamps.some(l=>l.ad===k.a)).length;if(o)$('net').textContent+=`, ${o} hors du plan`;
+ findSays(navigator.bluetooth&&waiting().length);if(modif)$("net").textContent="Page Décor";$('proj').textContent=entry().n;document.title=entry().n+' · Régie lumière'}
+const refresh=()=>{status();if(!sliding?.on)if(!$('panel').contains(document.activeElement)||document.activeElement.type!=='range')panel();paint();if(dlg.open&&$('essai'))trial();awake()};
+const makeLamp=(n,c)=>L('r'+n.addr,n.label||(c?'SmallRig '+(c+1):'SmallRig'),'SmallRig',n.model||'Bluetooth',[.34,.68,.22,.8,.5][c%5],c<5?.66:.4,[2500,8500],1,1,0,{i:30,ct:4300,ad:n.addr});
+function newLamp(n){mark();const l=makeLamp(n,S.lamps.filter(l=>l.ad).length);while(S.lamps.some(q=>q.id===l.id))l.id+='b';S.lamps.push(l);S.sel=[l.id];S.scene=null;if(n.label!==l.name){n.label=l.name;net.save()}dress();build();ui();refresh()}
+// L'écran reste allumé tant qu'une lampe est connectée : la veille couperait le Bluetooth.
+let wl=null,wlBusy=false;async function awake(){const want=!document.hidden&&[...links.values()].some(k=>k.ready);if(wlBusy||!!wl===want||!navigator.wakeLock)return;wlBusy=true;
+ try{if(want){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}else await wl.release()}catch{}wlBusy=false}
+// Tout le Bluetooth passe par un cadre invisible, jamais par la page elle-même. Après une coupure du Bluetooth du Mac, Chrome ne prévient
+// pas et garde une liaison morte : jeter le cadre libère tout, comme si on fermait la page. Le cadre de rechange est prêt avant le clic,
+// sinon Chrome refuse d'ouvrir sa fenêtre de choix.
+const frameBT=()=>{const f=document.createElement('iframe');f.hidden=true;f.title='Bluetooth';document.body.append(f);return f};
+// Dans l'app Mac, rien de tout cela : elle est prévenue des coupures et sait annuler une connexion.
+const NB=window.regieNatif||null;
+const DIRECT=!!NB||IOS;let room=canBT&&!DIRECT?frameBT():null,nextRoom=canBT&&!DIRECT?frameBT():null,renewed=0;
+const radio=()=>DIRECT?navigator.bluetooth:room.contentWindow.navigator.bluetooth;
+async function renew(){
+ if(DIRECT){radio().closeChooser?.();if(trying)try{Mesh.halt(trying)}catch{}trying=null;return}
+ log('Liaison Bluetooth recréée à neuf.');renewed=Date.now();
+ for(const k of links.values()){k.gone=true;try{Mesh.halt(k.dev)}catch{}if(k.ready)k.cl.drop();k.wake?.()}
+ if(trying)try{Mesh.halt(trying)}catch{}trying=null;
+ room.remove();room=nextRoom;nextRoom=frameBT();await Mesh.sleep(400)}
+// Vu sur la vraie lampe : après une coupure du Bluetooth du Mac, toute connexion reste sans réponse tant qu'on n'a pas quitté la page.
+// Dès qu'une liaison a été perdue ou n'a pas répondu (stale), « Reconnecter » passe donc par relance.html avant de rechoisir la lampe.
+let stale=false,lostAt=0;const anyReady=()=>[...links.values()].some(k=>k.ready);
+function relaunch(){if(passive)return true;if(window.regieReload)return window.regieReload();
+ log('Page rafraîchie pour débloquer le Bluetooth.');const t=[...links.values()].filter(k=>!k.ready&&k.lost).map(k=>k.lost);
+ try{sessionStorage.setItem('regie-relance',JSON.stringify({lost:t.length?Math.min(...t):lostAt}))}catch{}
+ for(const k of links.values()){k.quit=true;k.wake?.();k.cl.drop()}flush();keepLog();
+ location.replace('relance.html#'+location.pathname.split('/').pop());return true}
+// Bluetooth du Mac allumé ? Chrome ne le dit pas toujours : sans réponse claire, on fait comme si oui.
+const powered=async()=>{try{return await Promise.race([radio().getAvailability(),Mesh.sleep(1500).then(()=>true)])!==false}catch{return true}};
+let giveUp=null,trying=null;
+const chooser=f=>Promise.race([radio().requestDevice({filters:f.map(s=>({services:[s]})),optionalServices:[0x1827,0x1828]}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
+const why=e=>e.name==='NotFoundError'?'Aucune lampe choisie.':e.message;
+// Ouvre la liaison, termine la configuration si besoin, puis laisse la boucle d'envoi appliquer le plan.
+async function open(k,tries){
+ k.busy=true;k.ready=false;k.dark=undefined;refresh();
+ try{if(k.scan&&k.dev.watchAdvertisements)await spot(k.dev,12000).catch(()=>{});if(k.quit||k.hold)throw Error('recherche arrêtée');if(!k.cl.online)await k.cl.connect(k.dev,tries);
+  if(k.cl.node&&!k.cl.node.ok)await k.cl.configure();
+  if(k.quit||k.gone||!k.cl.node)throw Error('recherche arrêtée');
+  // Chrome peut rendre une liaison morte en la disant ouverte : une lampe qui sait répondre doit le prouver.
+  const sure=!!k.cl.node.model;let pong=sure;if(sure)await k.cl.ping().catch(()=>{pong=false;return proof(k)});
+  if(k.quit||k.gone)throw Error('recherche arrêtée');
+  k.last='';k.heard=sure;k.pong=pong;k.deaf=sure&&!pong;k.pick=false;k.mute=k.due=0;k.from=performance.now();k.scan=false;k.beat=performance.now()-2000;k.ready=true;k.since=Date.now();back(k);
+ }catch(e){k.cl.drop();throw e}finally{k.busy=false;refresh()}
+ const n=k.cl.node;if(n&&!n.model)k.cl.model().then(m=>{if(!m)return;n.model=m.name;net.save();dress();save();refresh()},()=>log('Modèle non communiqué.'));
+}
+// Pas de réponse à la question : l'accusé de réception du réglage voulu vaut preuve aussi.
+async function proof(k){const l=S.lamps.find(l=>l.ad===k.a),t=performance.now();
+ if(l&&k.cl.online){await k.cl.cmd(frame(l,t/1000));for(let i=0;i<15&&!(k.cl.okAt>=t);i++)await Mesh.sleep(100);if(k.cl.okAt>=t)return}
+ throw Error('liaison ouverte mais la lampe ne répond pas')}
+function attach(cl,dev){const k={cl,dev,a:cl.node.addr,ready:false,busy:false,last:'',at:0,mute:0};
+ cl.onState=()=>{if(cl.online||!k.ready)return;k.ready=false;k.lost=Date.now();if(!k.quit)stale=true;log(nameOf(k)+' : liaison perdue.');if(!k.quit)powered().then(v=>log('Bluetooth '+AP+' : '+(v?'allumé':'coupé')+'.'));if(!k.quit){note(nameOf(k)+' : liaison perdue. La régie la cherche…');keep(k)}refresh()};
+ const n=cl.node,old=links.get(k.a);if(dev.id&&n.did!==dev.id){n.did=dev.id;net.save()}
+ if(old){k.lost=old.lost;stop(old)}
+ links.set(k.a,k);return k}
+const nameOf=k=>nodeName(k.a);
+// Cherche la lampe sans limite de temps, jusqu'à son retour ou un ordre contraire.
+async function keep(k){if(k.loop)return;
+ // Essai « calme » : aucune tentative tant que l'utilisateur ne clique pas, pour savoir si nos essais pendant la coupure bloquent le Mac.
+ if(location.hash==='#calme'){k.pick=true;return refresh()}
+ k.loop=true;let n=0;
+ // Une liaison qui retombe aussitôt est reprise de moins en moins vite.
+ k.flaps=k.since&&Date.now()-k.since<5000?(k.flaps||0)+1:0;
+ // La recherche continue, mais le bouton « Reconnecter » apparaît vite : après une coupure du Bluetooth, seul un nouveau choix marche.
+ const offer=()=>{if(NB||k.pick||k.ready||k.quit||k.gone)return;k.pick=true;refresh();note(nameOf(k)+' tarde à revenir. Clique sur « Reconnecter » pour la rechoisir.')},late=setTimeout(offer,5000+k.flaps*1000);
+ await Mesh.sleep(300+Math.min(k.flaps*1000,6000));
+ while(!k.quit&&!k.ready&&!k.gone){
+  // Rien à tenter pendant que Chrome affiche sa fenêtre de choix.
+  if(k.hold||!await powered()){await new Promise(r=>{k.wake=r;setTimeout(r,2000)});continue}
+  try{await open(k,1)}catch(e){n++;if(k.quit||k.gone)break;if(k.hold)continue;
+   if(n>=3||/range|not found|no longer|ne répond pas/i.test(e.message))offer();
+   // Quand Chrome sait retrouver ses lampes seul (option expérimentale), on repart à neuf sans demander de clic.
+   if(n>=2&&!NB&&radio().getDevices&&!job&&Date.now()-renewed>20000&&![...links.values()].some(k=>k.ready)){clearTimeout(late);k.loop=false;return rejoin()}
+   await new Promise(r=>{k.wake=r;setTimeout(r,NB?500:Math.min(1500+n*500,6000))})}}
+ clearTimeout(late);k.loop=false;refresh()}
+async function rejoin(){const was=[...links.values()].map(k=>[k.a,k.lost]);await renew();links.clear();await autoJoin(new Map(was));refresh()}
+function back(k){if(!k.lost)return;const s=Math.round((Date.now()-k.lost)/1000);k.lost=0;log(`${nameOf(k)} : revenue après ${s} s.`);note(nameOf(k)+' est revenue. Réglage remis.');trialBack(s)}
+const wakeAll=()=>{for(const k of links.values())k.wake?.();awake()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)wakeAll()});
+
+const spot=(dev,ms)=>new Promise((yes,no)=>{const c=new AbortController(),end=f=>{clearTimeout(t);dev.removeEventListener('advertisementreceived',hi);c.abort();f()},hi=()=>end(yes),t=setTimeout(()=>end(()=>no(Error('lampe pas à portée'))),ms);
+ dev.addEventListener('advertisementreceived',hi);dev.watchAdvertisements({signal:c.signal}).catch(e=>end(()=>no(e)))});
+// Signe de vie régulier. On ne coupe que si la lampe répondait à la question sur cette liaison, puis s'est tue deux fois.
+// Si elle accuse les ordres sans jamais répondre à la question (deaf), on renvoie une fois le réglage : c'est l'accusé qui tranche,
+// et on ne la questionne plus. Si elle ne répond à rien, on le signale sans toucher à la liaison.
+async function beat(k){k.beating=true;const t=Date.now(),u=k.unsure;try{await k.cl.ping();if(k.mute||Date.now()-t>2000)k.last='';k.mute=0;k.heard=k.pong=true;k.unsure=false}
+ catch(e){if(k.ready&&k.cl.online&&!/pas de réponse/.test(e.message)){log(`${nameOf(k)} : ${e.message}.`);k.cl.drop()}
+  else if(k.ready&&k.cl.online){k.mute++;if(k.mute<3)log(`${nameOf(k)} : pas de signe de vie (${k.mute}).`);if(k.mute>=2){if(k.pong)k.cl.drop();else if(k.heard){k.deaf=true;k.last=''}else k.unsure=true}}}
+ k.beat=performance.now()-(k.mute?4000:0);k.beating=false;if(u!==k.unsure)refresh()}
+// Si Chrome l'autorise (option expérimentale), les lampes connues reviennent sans aucun clic à l'ouverture.
+async function autoJoin(was){if(!net||!radio().getDevices)return;try{const ds=await radio().getDevices();
+ for(const n of net.s.nodes){const d=n.did&&ds.find(d=>d.id===n.did);if(!d||links.has(n.addr))continue;const k=attach(new Mesh.Client({net,addr:n.addr,log}),d);k.scan=!NB;k.lost=was?.get(n.addr)||LS.get('regie-sortie')||Date.now();keep(k)}}catch(e){log('Retour automatique indisponible : '+e.message)}}
+// `turn` change quand l'utilisateur annule : le travail abandonné s'arrête alors à sa prochaine étape, sans plus rien toucher.
+let turn=0;
+// App Mac : les lampes de notre réseau s'annoncent avec son identifiant. On les reprend sans clic, même si elles n'ont jamais été choisies ici.
+let gathering=false,away=false,since=Date.now();
+async function gather(){if(!NB||!net||gathering||job||away||document.hidden)return;const left=()=>net.s.nodes.filter(n=>!links.has(n.addr)).map(n=>n.addr);if(!left().length)return;
+ // La recherche s'arrête dès que toutes les lampes attendues sont vues ; après 3 minutes sans succès elle se repose entre deux passages.
+ if(Date.now()-since>18e4&&Date.now()-gather.t<9000)return;gather.t=Date.now();const ours=f=>f.data&&![...links.values()].some(k=>k.dev===f.dev);
+ // Le verrou se pose avant toute attente : deux recherches en même temps se voleraient la lampe.
+ gathering=true;try{if(await powered())for(const f of(await radio().nearby(3000,l=>l.filter(ours).length>=left().length)).sort((a,b)=>b.rssi-a.rssi)){if(job||!left().length)break;if(!f.data)continue;
+  const b=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));if(b[0]!==0||Mesh.hex(b.slice(1,9))!==Mesh.hex(net.k.id)||[...links.values()].some(k=>k.dev===f.dev))continue;
+  const cl=new Mesh.Client({net,log});try{const a=await cl.find(f.dev,left(),2);if(a==null||links.has(a)){cl.drop();continue}
+   radio().keep(f.dev);const k=attach(cl,f.dev);k.lost=lostAt||LS.get('regie-sortie')||0;try{await open(k,2)}catch(e){keep(k)}}catch(e){cl.drop();log(e.message)}}}
+ catch(e){log(e.message)}finally{gathering=false;refresh()}}
+if(NB){radio().onfault=m=>log('Erreur dans l’app : '+m);radio().addEventListener('availabilitychanged',e=>{if(e.value!==!btOff||!gather.t)log('Bluetooth '+AP+' '+(e.value?'allumé.':'coupé.'));btOff=!e.value;if(e.value){since=Date.now();wakeAll();gather()}refresh()});setInterval(gather,1000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){since=Date.now();gather()}})}
+async function work(t,f){if(job)return;away=false;const me=++turn,on=()=>{if(me!==turn)throw Error('Connexion annulée.')};job=t;finder();
+ try{await f(on);if(me!==turn)return;job='';if(dlg.open&&$('dm'))dlg.close()}catch(e){if(me!==turn)return;log(e.message);job='';if(dlg.open&&$('dm'))retour(why(e));else note(why(e))}refresh()}
+// Après un échec, on revient à la lampe du plan qu'on voulait relier.
+let cible=null;const retour=m=>{const l=cible&&S.lamps.find(l=>l.id===cible);l?relie(l,m):finder(m)};
+async function cancel(){stale=true;turn++;job='';giveUp?.();await renew();if(dlg.open&&$('dm'))retour('Connexion annulée. Tu peux recommencer.');refresh()}
+const tell=t=>{job=t;log(t);if(dlg.open&&$('dm'))$('dm').textContent=t};
+const stop=k=>{if(!k)return;k.quit=true;k.wake?.();k.cl.drop();if(links.get(k.a)===k)links.delete(k.a)};
+// Un seul chemin pour tout : on choisit la lampe, la régie voit si elle la connaît et ne l'appaire que si nécessaire.
+const plug=(want=null,pour=null)=>!NB&&stale&&!anyReady()&&!job&&relaunch()||(job||(cible=pour),work(NB?'Choisis ta lampe dans la liste.':'Choisis ta lampe dans la fenêtre qui s’ouvre.',async on=>{
+ if(links.size&&![...links.values()].some(k=>k.ready)){await renew();on()}
+ const all=[...links.values()],held=all.filter(k=>!k.ready);let dev;
+ for(const k of held){k.hold=true;if(!k.gone)Mesh.halt(k.dev)}
+ try{dev=await chooser([0x1828,0x1827]);on();trying=dev}catch(e){for(const k of held){k.hold=false;k.wake?.()}throw e}
+ const same=all.find(k=>k.dev===dev&&k.ready);setTimeout(()=>{for(const k of held){k.hold=false;k.wake?.()}},0);
+ if(same)return place(same.a,want,false,pour);
+ const lost=all.find(k=>k.dev===dev||k.a===want)?.lost||lostAt||(essai()?.run&&LS.get('regie-sortie'))||0;
+ for(const k of all)if(k.dev===dev||k.a===want)stop(k);
+ net.refresh();const cl=Object.assign(new Mesh.Client({net,log}),{onTry:n=>{on();tell('Essai '+n+'… '+(lost?'Après une coupure du Bluetooth, ça peut prendre 3 à 4 minutes. Pour aller plus vite, éteins et rallume la lampe.':'La lampe ne répond pas encore.'))}}),known=net.s.nodes.map(n=>n.addr).filter(a=>!links.get(a)?.ready).sort((a,b)=>(b===want)-(a===want)||b-a);
+ let silent=false,fresh=false,unsure=false;
+ if(known.length){tell('Connexion… Garde la lampe allumée et proche.');
+  try{silent=(cl.until=lost?lost+270000:0,await cl.find(dev,known,40))==null;on()}catch(e){on();stale=true;log(e.message);if(!cl.reached)throw Error('Lampe injoignable. Vérifie qu’elle est allumée et proche, puis '+(NB?'réessaie.':'rafraîchis la page.'));if(NB&&/sans réponse|refusées|bloquée|annulée|déconnectée/.test(e.message))throw Error('La lampe est là, mais la liaison n’a pas abouti ('+e.message+'). Réessaie. Ne réinitialise rien.');cl.a=null}}
+ if(cl.a==null){
+  tell(known.length?'La lampe ne reconnaît plus la régie. Nouvel appairage…':'Appairage en cours. Garde la lampe allumée.');cl.drop();
+  try{await cl.provision(dev)}catch(e){on();log(e.message);
+   if(!cl.node){if(!silent||known.length!==1)throw Error(known.length?'Cette lampe est liée à une autre application. Réinitialise son Bluetooth, puis réessaie.':e.message);cl.a=known[0];unsure=true}}
+  if(!unsure){fresh=true;tell('La lampe redémarre son Bluetooth…');await Mesh.sleep(3500);on();tell('Configuration de la lampe…')}}
+ on();const k=attach(cl,dev);k.lost=lost||k.lost;k.unsure=unsure;await open(k,fresh?6:3);on();lostAt=0;place(k.a,want,fresh,pour)}));
+// Passage d'un appareil à l'autre : lampes appairées, projets et effets, par le presse-papiers (partagé entre appareils Apple du même compte).
+// Celui qui donne lâche ses lampes : chacune n'accepte qu'une liaison à la fois.
+function give(){flush();const d={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^regie-(mesh-v1|projets|projet-.+|v1|pas|optique)$/ .test(k))d[k]=localStorage.getItem(k)}
+ return navigator.clipboard.writeText(JSON.stringify({regieTransfert:1,d})).then(()=>{away=true;for(const k of [...links.values()])stop(k);refresh();finder('C’est copié et les lampes sont libérées. Sur l’autre appareil, ouvre la Régie, puis Réglages, « Mes lampes » et « Récupérer mes lampes ».')},()=>finder('Copie refusée.'))}
+async function take(){let o;try{o=JSON.parse(await NB.paste()||'null')}catch{}const m=o?.regieTransfert===1&&o.d?.[MK];let s;try{s=JSON.parse(m)}catch{}
+ if(!s?.nodes?.length||!/^[0-9a-f]{32}$/.test(s.net)||!/^[0-9a-f]{32}$/.test(s.app))return finder('Rien à récupérer. Sur l’appareil qui a tes lampes : Réglages, « Mes lampes », puis « Passer à un autre appareil ».');
+ // Chaque appareil a sa propre adresse d'émetteur et sa réserve d'adresses pour de nouvelles lampes ; le compteur saute loin devant, la lampe refuse tout numéro déjà vu.
+ const r=crypto.getRandomValues(new Uint16Array(2));s.me=0x6000+r[0]%0x1ff0;s.next=Math.max(s.next||2,0x100*(1+r[1]%80));s.seq=s.top=(s.top||0)+20000;for(const n of s.nodes)delete n.did;passive=true;for(const[k,v]of Object.entries(o.d))if(/^regie-[\w-]+$/.test(k)&&typeof v==='string')localStorage.setItem(k,v);localStorage.setItem(MK,JSON.stringify(s));location.reload()}
+const nodeRef=a=>{const m=nodeAt(a)?.model?.replace(/_.*/,'');return SPEC[m]?.name||m||'SmallRig'};
+const nodeAt=a=>net?.s.nodes.find(n=>n.addr===a),nodeName=a=>S.lamps.find(l=>l.ad===a)?.name||nodeAt(a)?.label||nodeRef(a);
+function place(a,want,fresh,pour){const p=pour&&S.lamps.find(l=>l.id===pour);if(p)return lier(p,a);
+ const l=S.lamps.find(l=>l.ad===a);if(l){S.sel=[l.id];ui();refresh();return note(tag(l)+' est connectée.')}
+ const olds=want&&want!==a?[want]:fresh?net.s.nodes.map(n=>n.addr).filter(q=>q!==a&&!links.get(q)?.ready):[];
+ if(!olds.length){newLamp(nodeAt(a));return note('Lampe connectée. Elle suit maintenant la régie.')}
+ if(fresh&&want&&net.s.nodes.filter(n=>n.addr!==a).length<=1)return replace(want,a);
+ dialog(`<h2>Quelle lampe est-ce ?</h2><p class="sub">Elle est connectée. Si c’est une lampe que tu avais déjà, elle reprend sa place et ses scènes dans tous tes projets.</p><div class="row" style="margin-top:16px">${olds.map(o=>`<button class="main" data-x="same${o}">C’est « ${esc(nodeName(o))} »</button>`).join('')}<button data-x="other">C’est une autre lampe</button></div>`,x=>{
+  if(x.startsWith('same'))replace(+x.slice(4),a);else if(x==='other')newLamp(nodeAt(a))})}
+// La fiche `a` prend la place de l'ancienne partout : plan ouvert, autres projets, historique d'annulation.
+function replace(old,a){
+ const swap=d=>{if(d.lamps.some(l=>l.ad===a))return false;let c=false;for(const l of d.lamps)if(l.ad===old){l.ad=a;c=true}return c},o=nodeAt(old),n=nodeAt(a);
+ if(o?.label&&!n.label)n.label=o.label;mark();const here=swap(S);hist=hist.map(h=>{const d=JSON.parse(h);swap(d);return JSON.stringify(d)});
+ for(const p of PJ.list)if(p.id!==PJ.cur){const d=peek(p.id);if(d){delete d.rescued;if(swap(d))LS.set(pk(p.id),d)}}
+ stop(links.get(old));net.forget(old);
+ if(here){S.sel=S.lamps.filter(l=>l.ad===a).map(l=>l.id);build();ui();refresh()}else newLamp(n);note(nodeName(a)+' est de retour à sa place.')}
+const demos=()=>S.lamps.filter(l=>!l.ad);
+// Navigateur sans Bluetooth : on dit où aller, et le reste de la régie marche quand même avec des lampes simulées.
+const BLUEFY='https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055';
+function aide(){dialog(`<h2>Connecter une vraie lampe</h2><p class="sub" id="dm" role="status">${IOS?'Sur iPhone et iPad, Safari et Chrome n’ont pas accès au Bluetooth. Installe Bluefy, un navigateur gratuit, puis ouvre l’adresse de la Régie dedans.':'Ce navigateur n’a pas accès au Bluetooth. Ouvre l’adresse de la Régie dans Chrome.'}</p><div class="row" style="margin-top:16px">${IOS?'<button class="main" data-x="addbluefy">Voir Bluefy dans l’App Store</button>':''}<button data-x="addadr">Copier l’adresse</button><button data-x="addsim">Ajouter une lampe simulée</button><button data-x="no">Fermer</button></div>`,x=>{
+ if(x==='addbluefy')open_(BLUEFY);if(x==='addsim')simFind();
+ if(x==='addadr')navigator.clipboard.writeText(location.href.split('#')[0]).then(()=>{$('dm').textContent='Adresse copiée.'},()=>{$('dm').textContent='Copie refusée. L’adresse est en haut du navigateur.'})})}
+const open_=u=>window.open(u,'_blank','noopener');
+function finder(msg){
+ const N=net?.s.nodes||[],off=job?'disabled':'';
+ dialog(`<h2>Mes lampes</h2><p class="sub" id="dm" role="status" style="margin-bottom:14px">${esc(job||msg||(net?N.length?N.every(n=>links.get(n.addr)?.ready)?'Tout est connecté.':'Choisis ta lampe : la régie reconnaît celles que tu as déjà.':'Allume la lampe, approche-la et ferme SmallGoGo.':'Impossible d’enregistrer l’appairage sur cet appareil.'))}</p>
+ ${N.map(n=>{const a=n.addr,on=S.lamps.some(l=>l.ad===a),k=links.get(a);return`<div class="hit"><div>${esc(nodeName(a))}<p class="sub">${k?.ready?(k.unsure?'Connectée, sans confirmation':'Connectée')+(on?'':', hors du plan'):job||k?.busy&&!k.gone?'Connexion…':k?.loop&&!k.gone?'Recherche en cours…':'Hors ligne'}</p></div>${k?.ready?on?'':`<button class="main tight" data-x="addput${a}">Remettre au plan</button>`:`<button class="tight" data-x="forget${a}" ${off}>Oublier</button><button class="main tight" autofocus data-x="addcon${a}" ${off}>Connecter</button>`}</div>`}).join('')}
+ <div class="row" style="margin-top:16px"><button data-x="addnew" ${N.length?'':'class="main"'} ${off||(net?'':'disabled')}>Connecter ${N.length?'une autre lampe':'une lampe'}</button>${S.lamps.some(l=>!l.ad)?`<button data-x="addplan" ${off}>Connecter les lampes du plan</button>`:''}<button data-x="addsim">Ajouter une lampe simulée</button>${demos().length?'<button data-x="adddemo">Retirer les lampes simulées</button>':''}${N.length?'<button data-x="addtry">Essai de connexion</button>':''}${job?'<button class="main" data-x="addstop">Annuler la connexion</button>':NB?N.length?'<button data-x="addgive">Passer à un autre appareil</button>':'<button data-x="addtake">Récupérer mes lampes</button>':`<button data-x="addanew" ${N.length&&stale&&!anyReady()?'class="main"':''}>Rafraîchir la page</button>${N.length?`<button data-x="addgive">Passer à ${/Macintosh/.test(navigator.userAgent)&&!IOS?'l’app Mac':'un autre appareil'}</button>`:''}`}<button data-x="addlog">Copier le journal</button><button data-x="no">Fermer</button></div>`,x=>{
+  if(x==='addstop')return cancel();if(x==='addanew')return relaunch();if(x==='addgive')return give();if(x==='addtake')return take();
+  if(x==='addnew')return plug();if(x==='addsim')return simFind();if(x==='addplan')return aRelier();if(x.startsWith('addcon'))return plug(+x.slice(6));
+  if(x.startsWith('forget'))return freeAsk(+x.slice(6));
+  if(x.startsWith('addput')){newLamp(nodeAt(+x.slice(6)));return finder('Lampe remise au plan.')}
+  if(x==='addtry')return trial();
+  if(x==='addlog')return navigator.clipboard.writeText(report()).then(()=>{$('dm').textContent='Journal copié.'},()=>{$('dm').textContent='Copie refusée.'});
+  if(x==='adddemo'){mark();const keep=new Set(S.lamps.filter(l=>l.ad).map(l=>l.id));S.lamps=S.lamps.filter(l=>l.ad);S.sel=S.sel.filter(i=>keep.has(i));
+   for(const g of S.groups)g.ids=g.ids.filter(i=>keep.has(i));S.groups=S.groups.filter(g=>g.ids.length);S.scenes=S.scenes.filter(s=>s.l.some(q=>keep.has(q.id)));S.scene=null;build();ui();finder('Lampes simulées retirées. La flèche en haut les remet.')}})}
+function freeAsk(a){const nm=nodeName(a),k=links.get(a),on=!!k?.ready;dialog(`<h2>${on?'Libérer':'Oublier'} ${esc(nm)} ?</h2><p class="sub">${on?'La lampe oubliera la régie et pourra revenir dans SmallGoGo.':'La lampe est hors ligne : la régie va l’oublier, mais il faudra réinitialiser son Bluetooth pour l’utiliser à nouveau.'}</p><div class="row" style="margin-top:16px"><button class="main" data-x="yes">${on?'Libérer':'Oublier'}</button><button data-x="no">Garder</button></div>`,async x=>{
+ if(x!=='yes')return;if(k)k.quit=true;
+ try{if(on)await k.cl.forget();else net.forget(a);stop(k);const gone=S.lamps.filter(l=>l.ad===a).map(l=>l.id);
+  S.lamps=S.lamps.filter(q=>q.ad!==a);S.sel=S.sel.filter(i=>!gone.includes(i));for(const g of S.groups)g.ids=g.ids.filter(i=>!gone.includes(i));S.groups=S.groups.filter(g=>g.ids.length);build();ui();refresh();note(on?'Lampe libérée.':'Lampe oubliée.')}
+ catch(e){if(k)k.quit=false;log(e.message);note('La lampe n’a pas confirmé. Réessaie.')}})}
+
+// Page web : une copie reste sur l’appareil, pour s’ouvrir même sans réseau. En ligne, c’est toujours la dernière version.
+if(!NB&&location.protocol==='https:'&&navigator.serviceWorker&&document.querySelector('link[rel=manifest]'))navigator.serviceWorker.register('sw.js').catch(e=>log('Copie hors ligne impossible : '+e.message));
+
+/* Envoi : la lampe reçoit l'état du plan, jamais plus d'un ordre à la fois, et seulement s'il change. */
+function frame(l,t){
+ const C=Mesh.Cmd,g=S.gm/100*l.i;if(S.bo||!l.on||g<=0)return C.off();
+ const b=blend(l,t,false);if(b){const v=b.v*S.gm/100;return b.h==null?C.cct(b.k,v,b.gm):C.hsi(b.h,b.s,v)}
+ if(l.mode==='hsi')return C.hsi(l.h,l.s,Math.max(1,g));
+ if(l.mode==='fx'){const e=effect(l,t,false),v=g*e.m;return e.h==null?C.cct(clamp(e.k,...l.k),v,0):C.hsi(e.h,e.s,v)}
+ return C.cct(l.ct,Math.max(1,g),l.gm);
+}
+async function feed(l,k,now){
+ if(now-k.at<75)return;
+ const f=frame(l,now/1000),x=Mesh.hex(f),off=x===Mesh.hex(Mesh.Cmd.off());
+ // Un ordre inchangé est répété une fois, au cas où le premier se serait perdu.
+ if(x===k.last&&(k.twice||now-k.at<700))return;
+ k.sending=true;if(!k.due)k.due=now;
+ try{if(!off&&k.dark!==false)await k.cl.cmd(Mesh.Cmd.on());await k.cl.cmd(f);k.twice=x===k.last;k.last=x;k.at=now;k.dark=off}
+ catch(e){log(e.message);k.last='';if(k.cl.online)k.cl.drop()}finally{k.sending=false}
+}
+const tick=()=>{const now=performance.now();if(anim)step();for(const l of S.lamps){const k=l.ad&&links.get(l.ad);if(k?.ready&&!k.sending)feed(l,k,now)}
+ for(const k of links.values())if(k.ready){
+  // Chaque ordre est accusé par la lampe : s'il en venait et qu'il n'en vient plus, la liaison est morte.
+  const ok=k.cl.okAt||0;if(ok>k.from){if(ok!==k.seen){k.seen=ok;k.heard=true;k.mute=0;k.beat=Math.max(k.beat,ok);if(k.unsure){k.unsure=false;refresh()}}if(k.due&&ok>=k.due)k.due=0;
+   if(k.due&&now-k.due>5000){log(nameOf(k)+' : ordres sans réponse.');k.due=0;k.cl.drop();continue}}
+  if(!k.beating&&!k.deaf&&now-k.beat>5000)beat(k)}};
+// Le Worker garde la cadence quand l'onglet passe en arrière-plan ; la minuterie simple prend le relais s'il est refusé.
+if(net){setInterval(tick,80);try{new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),80)']))).onmessage=tick}catch{}}
+
+/* essai de connexion guidé : la régie chronomètre, l'utilisateur dit ce qu'il voit */
+const TRY=[['Lampe éteinte','Éteins la lampe avec son bouton, attends 10 secondes, rallume-la.'],['Bluetooth coupé','Coupe le Bluetooth '+AP+' 10 secondes, puis remets-le.'],['Hors de portée','Éloigne la lampe ou le Mac jusqu’à la coupure, puis rapproche-les.'],['Mac en veille','Mets le Mac en veille une minute, puis réveille-le.'],['Régie fermée','Ferme cet onglet et regarde si la lampe reste allumée. Rouvre ensuite la Régie et reconnecte la lampe.']];
+const essai=()=>LS.get('regie-essai'),keepTry=e=>LS.set('regie-essai',e);
+const report=()=>{const e=essai();return(e?'Essai de connexion\n'+TRY.map(([n],i)=>{const r=e.res[i];return n+' : '+(r?(r.s!=null?'revenue après '+r.s+' s':r.sure?'pas de coupure, liaison vérifiée':'pas de coupure vue')+(r.ok==null?'':r.ok?', bonne lumière':', mauvaise lumière'):'non fait')}).join('\n')+'\n\n':'')+'État : '+(net?net.s.nodes.map(n=>`fiche ${n.addr}${n.ok?'':' à configurer'}${S.lamps.some(l=>l.ad===n.addr)?', au plan':', hors plan'}, ${links.get(n.addr)?.ready?'connectée':'hors ligne'}`).join(' ; ')||'aucune fiche':'Bluetooth absent')+'\n\nJournal\n'+(lines.join('\n')||'vide')};
+function trialBack(s){const e=essai();if(!e?.run)return;e.res[e.i]={s};e.run=false;e.ask=true;keepTry(e);trial()}
+function trial(msg){const e=essai()||{i:0,res:[],run:false},on=[...links.values()].some(k=>k.ready),away=[...links.values()].some(k=>k.loop||k.lost);
+ dialog(`<div id="essai"><h2>Essai de connexion</h2><p class="sub" role="status">${esc(msg||(e.run?away?waiting().length?'Il faut rechoisir la lampe : « Connecter la lampe ».':'Coupure vue. La régie cherche la lampe…':'J’attends la coupure.':e.ask?'La lampe est revenue. A-t-elle repris la bonne lumière ?':on?'Cinq coupures à provoquer, une par une. La régie chronomètre le retour.':'Connecte d’abord la lampe.'))}</p>
+ ${TRY.map(([n,t],i)=>{const r=e.res[i],cur=i===e.i&&(e.run||e.ask);return`<div class="hit"><div>${n}<p class="sub">${cur&&e.run?t:r?(r.s!=null?'Revenue après '+r.s+' s':r.sure?'Pas de coupure, liaison vérifiée':'Pas de coupure vue')+(r.ok==null?'':r.ok?', bonne lumière':', mauvaise lumière'):t}</p></div>${cur&&e.ask?'<button class="main tight" data-x="addyes">Oui</button><button class="tight" data-x="addno">Non</button>':cur?'<button class="tight" data-x="addnone">Rien n’a coupé</button>':e.run||e.ask?'':`<button class="tight" data-x="addgo${i}" ${on?'':'disabled'}>${r?'Refaire':'Commencer'}</button>`}</div>`}).join('')}
+ <div class="row" style="margin-top:16px">${waiting().length?'<button class="main" data-x="addjoin">Connecter la lampe</button>':''}<button data-x="addcopy">Copier le résultat</button><button data-x="no">Fermer</button></div></div>`,x=>{
+  if(x==='addjoin')return plug(waiting()[0]);
+  if(x.startsWith('addgo')){e.i=+x.slice(5);e.run=true;e.ask=false}
+  else if(x==='addyes'||x==='addno'){e.res[e.i]={...e.res[e.i],ok:x==='addyes'};e.ask=false}
+  else if(x==='addnone'){const k=[...links.values()].find(k=>k.ready);if(!k)return trial('La liaison est coupée en ce moment : attends son retour.');
+   $('essai').querySelector('[role=status]').textContent='Je vérifie que la lampe répond…';
+   return k.cl.ping().then(()=>{e.res[e.i]={sure:true};e.run=false;e.ask=true;keepTry(e);trial()},()=>{if(essai()?.run)trial('La lampe ne répond pas : attends son retour.')})}
+  else if(x==='addcopy')return navigator.clipboard.writeText(report()).then(()=>trial('Résultat copié. Colle-le dans la conversation.'),()=>trial('Copie refusée.'));
+  else return;keepTry(e);trial()})}
+
+/* projets */
+const when=t=>new Date(t).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}),plur=(n,w)=>n+' '+w+(n>1?'s':'');
+function openPj(id){flush();const d=id===PJ.cur?S:peek(id);if(!d)return projects('Ce projet n’a pas pu être relu.');delete d.rescued;d.bo=S.bo;
+ PJ.cur=id;S=norm(d);V=cur=null;hist=[];$('undo').disabled=true;anim=null;edit=cat=lastS=null;LS.set(pk(id)+'-copie',S);LS.set(PI,PJ);dress();build();ui();refresh();
+ const out=[...links.values()].filter(k=>k.ready&&!S.lamps.some(l=>l.ad===k.a)).length;note(out?plur(out,'lampe')+' hors de ce projet : lumière inchangée.':'Projet ouvert : '+entry().n)}
+function addPj(n,d){flush();delete d.rescued;const id='p'+Date.now().toString(36);if(!LS.set(pk(id),d))return note('Pas assez de place pour enregistrer ce projet.');PJ.list.push({id,n,t:Date.now()});LS.set(PI,PJ);openPj(id)}
+function projects(msg){flush();dialog(`<h2>Projets</h2><p class="sub" style="margin-bottom:14px" role="status">${esc(msg||'Chaque réglage est enregistré tout seul sur cet appareil.')}</p>
+ ${[...PJ.list].sort((a,b)=>b.t-a.t).map(p=>{const d=p.id===PJ.cur?S:peek(p.id);return`<div class="hit"><div>${esc(p.n)}${p.id===PJ.cur?' (ouvert)':''}<p class="sub">${d?plur(d.lamps.length,'lampe')+', '+plur(d.scenes.length,'scène')+', '+when(p.t):'Illisible'}</p></div><button class="tight" data-x="addsee${p.id}">Voir</button></div>`}).join('')}
+ <div class="row" style="margin-top:16px"><button class="main" data-x="new">Nouveau projet</button><button data-x="addfile">Ouvrir un fichier</button><button data-x="no">Fermer</button></div>`,x=>{
+  if(x==='new')return ask('Nouveau projet','Nom du projet','Projet '+(PJ.list.length+1),n=>addPj(n,{gm:100,bo:S.bo,sel:[],scene:null,lamps:(net?.s.nodes||[]).map(makeLamp),groups:[],scenes:[],fxs:structuredClone(S.fxs)}));
+  if(x==='addfile')return pickFile();if(x.startsWith('addsee'))see(x.slice(6))})}
+function see(id,sure){const p=PJ.list.find(p=>p.id===id),d=id===PJ.cur?S:peek(id),cur=id===PJ.cur;
+ dialog(`<h2>${esc(p.n)}</h2><p class="sub" style="margin-bottom:14px">${sure?'Supprimer ce projet ? Il ne pourra pas être récupéré, sauf si tu en as gardé un fichier.':d?.scenes.length?'Scènes : '+esc(d.scenes.map(s=>s.n).join(', ')):'Aucune scène enregistrée'}</p>
+ ${sure?'':(d?.lamps||[]).map(l=>`<div class="hit"><div>${esc(tag(l))}<p class="sub">${esc(l.brand)}</p></div><span class="sub">${!l.ad?'Simulée':live(l)?'Connectée':nodeOf(l)?'Hors ligne':'Plus appairée'}</span></div>`).join('')}
+ <div class="row" style="margin-top:16px">${sure?'<button class="main" data-x="addkill">Supprimer</button><button data-x="addstay">Garder</button>':`${cur||!d?'':'<button class="main" data-x="open">Ouvrir</button>'}<button data-x="ren">Renommer</button>${d?'<button data-x="dup">Dupliquer</button><button data-x="addsave">Enregistrer un fichier</button>':''}${PJ.list.length>1&&!cur?'<button data-x="adddel">Supprimer</button>':''}<button data-x="addback">Retour</button>`}</div>`,x=>{
+  if(x==='open')openPj(id);if(x==='addback')projects();if(x==='adddel')see(id,true);if(x==='addstay')see(id);
+  if(x==='ren')ask('Renommer le projet','Nom',p.n,n=>{p.n=n;LS.set(PI,PJ);status()});
+  if(x==='dup')addPj((p.n+' copie').slice(0,40),structuredClone(d));
+  if(x==='addsave')saveFile(p,d);
+  if(x==='addkill'){PJ.list=PJ.list.filter(q=>q!==p);LS.set(PI,PJ);LS.del(pk(id));LS.del(pk(id)+'-copie');projects('Projet supprimé.')}})}
+// Le fichier ne contient aucune clé Bluetooth, seulement un repère pour savoir si les lampes sont celles de cet appareil.
+const netTag=()=>net?Mesh.hex(net.k.id).slice(0,8):'';
+function saveFile(p,d){if(NB)return NB.save(p.n.replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.regie.json',JSON.stringify({regie:1,n:p.n,net:netTag(),d})).then(ok=>ok&&note('Fichier enregistré.'));// Sur iPhone et iPad, la feuille de partage (AirDrop, messages) remplace le téléchargement.
+ if(IOS)try{const f=new File([JSON.stringify({regie:1,n:p.n,net:netTag(),d})],p.n.replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.regie.json',{type:'application/json'});if(navigator.canShare?.({files:[f]}))return navigator.share({files:[f]}).catch(e=>{if(e.name!=='AbortError')note('Partage refusé.')})}catch{}
+ 
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({regie:1,n:p.n,net:netTag(),d})],{type:'application/json'}));a.download=p.n.replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.regie.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);note('Fichier enregistré dans tes téléchargements.')}
+function pickFile(){if(NB)return NB.open().then(t=>t&&readFile(t));const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{const f=i.files[0];if(f)readFile(await f.text())};i.click()}
+function readFile(t){let o=null;try{o=JSON.parse(t)}catch{}const d=o?.regie&&ok(o.d)?tidy(o.d,o.net===netTag()):null;if(!d)return projects('Ce fichier n’est pas un projet de la Régie.');dlg.close();addPj(String(o.n||'Projet').slice(0,40),d)}
+// Un fichier peut venir d'ailleurs : on ne garde que ce qu'on connaît, avec des valeurs valables.
+function tidy(d,mine){
+ const N=(v,a,b,z)=>Number.isFinite(+v)?clamp(+v,a,b):z,T=(v,z)=>String(v??z).slice(0,40),A=v=>Array.isArray(v)?v:[];
+ const lk=l=>({id:T(l.id),on:!!l.on,mode:['cct','hsi','fx'].includes(l.mode)?l.mode:'cct',i:N(l.i,0,100,50),ct:N(l.ct,1000,20000,4300),gm:N(l.gm,-10,10,0),h:N(l.h,0,360,0),s:N(l.s,0,100,100),fx:T(l.fx,'feu'),sp:N(l.sp,0,100,50),dp:N(l.dp,0,100,100)});
+ const lamps=A(d.lamps).slice(0,200).map(l=>({...lk(l),name:T(l.name,'Lampe'),brand:T(l.brand,''),model:T(l.model,''),x:N(l.x,-2,3,.5),y:N(l.y,-2,3,.5),a:l.a==null?null:N(l.a,-180,180,null),...(l.to?{to:T(l.to,'')}:{}),k:[N(l.k?.[0],1000,20000,2700),N(l.k?.[1],1000,20000,6500)],c:l.c?1:0,g:l.g?1:0,t:l.t?1:0,...(Object.hasOwn(MO,l.mo)?{mo:l.mo}:{}),...(l.ba?{ba:N(l.ba,10,360,55)}:{}),...(l.ts?{ts:N(l.ts,30,180,90)}:{}),...(Object.hasOwn(TL,l.ca?.t)?{ca:{t:l.ca.t,d:N(l.ca.d,10,600,100),w:N(l.ca.w,40,610,120),s:N(l.ca.s,30,1000,200),...(l.ca.r?{r:{s:N(l.ca.r.s,30,1000,200),k:T(l.ca.r.k,'')}}:{})}}:{}),...(A(l.ge).some(k=>Object.hasOwn(GL,k))?{ge:A(l.ge).filter(k=>Object.hasOwn(GL,k)).slice(0,4)}:{}),...(l.ad?{ad:mine?N(l.ad,-1,32767,-1):-1}:{})}));
+ const ids=v=>A(v).map(String).filter(i=>lamps.some(l=>l.id===i));
+ return{gm:N(d.gm,0,100,100),bo:!!S.bo,sel:[],scene:null,lamps,groups:A(d.groups).map(g=>({n:T(g.n,'Groupe'),ids:ids(g.ids)})).filter(g=>g.ids.length),scenes:A(d.scenes).map(s=>({n:T(s.n,'Scène'),l:A(s.l).map(lk)})),
+  deco:Array.isArray(d.deco)?d.deco.slice(0,60).filter(o=>KD[o?.t]).map(o=>({id:T(o.id),t:o.t,n:T(o.n,""),x:N(o.x,-2,3,.5),y:N(o.y,-2,3,.5),a:N(o.a,-180,180,0),l:o.t==='texte'?N(o.l,0,.6,0):KD[o.t][1]?N(o.l,.05,3,.3):0})):DECO0(),
+  fxs:A(d.fxs).map(f=>({id:T(f.id),n:T(f.n,'Effet'),mv:MV[f.mv]?f.mv:'calm',cm:CM[f.cm]?f.cm:'cycle',rnd:N(f.rnd,0,100,0),soft:N(f.soft,0,100,50),sp:N(f.sp,0,100,50),dp:N(f.dp,0,100,100),cols:A(f.cols).slice(0,4).map(c=>c.h!=null?{h:N(c.h,0,360,0),s:N(c.s,0,100,100)}:{k:N(c.k,1000,20000,4300)})})).filter(f=>f.cols.length)}}
+$('proj').onclick=()=>projects();
+
+/* un seul onglet aux commandes : deux Régies se voleraient la lampe et les enregistrements */
+const me=String(Math.random());if(LS.get(PI)||net)LS.set('regie-onglet',me);
+addEventListener('storage',e=>{if(e.key!=='regie-onglet'||e.newValue===JSON.stringify(me)||passive)return;flush();passive=true;for(const k of links.values()){k.quit=true;k.wake?.();k.cl.drop()}
+ dlg.oncancel=e=>e.preventDefault();dialog('<h2>Régie ouverte ailleurs</h2><p class="sub">Un autre onglet a pris la main. Celui-ci ne pilote plus rien.</p><div class="row" style="margin-top:16px"><button class="main" data-x="here">Reprendre ici</button></div>',()=>location.reload())});
+
+// La ligne choisie reste visible quand le panneau s'ouvre et prend de la place.
+let selWas='';const bring=()=>{if(view==='liste'&&S.sel.length)listRows.find(r=>r.e.classList.contains('on'))?.e.scrollIntoView({block:'nearest'})};
+// Toucher deux fois un curseur le remet à sa valeur classique.
+const CLASSIQUE={f_i:50,f_ct:5600,f_gm:0,f_s:100,f_sp:50,f_dp:100,gm:100,e_k:5600,e_s:100,e_sp:50,e_dp:100,e_rnd:0,e_soft:50,cd:100,cw:120};
+let down2=null,tap2=null;
+// Sur iPhone, le toucher arrive au bloc qui entoure le curseur : on retrouve le curseur par sa position.
+const sousDoigt=e=>[...document.querySelectorAll('input[type=range]')].find(r=>{const b=r.getBoundingClientRect();return b.width&&(!dlg.open||dlg.contains(r))&&(r===e.target||r.parentElement.contains(e.target))&&e.clientX>b.left-6&&e.clientX<b.right+6&&e.clientY>b.top-4&&e.clientY<b.bottom+4});
+addEventListener('pointerdown',e=>{down2=sousDoigt(e)?{x:e.clientX,y:e.clientY}:null},true);
+addEventListener('pointerup',e=>{const r=sousDoigt(e),k=r?.dataset.g||r?.id;if(!r||!down2||Math.hypot(e.clientX-down2.x,e.clientY-down2.y)>10)return void(tap2=null);
+ if(!tap2||tap2.k!==k||e.timeStamp-tap2.t>400||Math.abs(e.clientX-tap2.x)>30)return void(tap2={k,t:e.timeStamp,x:e.clientX});tap2=null;
+ const l=modif?picked2():picked()[0],v=k==='ba'||k==='ts'?l&&(k==='ba'?faisceau({...l,ba:0}):boite({...l,ts:0})):CLASSIQUE[k];if(v==null)return;
+ setTimeout(()=>{const t=document.querySelector(`[data-g="${k}"]`)||$(k);if(!t)return;mark();t.value=v;for(const n of['input','change'])t.dispatchEvent(new Event(n,{bubbles:true}))},30)},true);
+const showPicked=()=>{const k=S.sel.join();if(k===selWas)return;selWas=k;requestAnimationFrame(bring)};new ResizeObserver(bring).observe($('liste'));
+if(phone()&&view==='liste')S.sel=[]; // sur iPhone, on arrive sur la liste entière
+function ui(){showPicked();cadre();groups();panel();scenes();paint();save();status()}
+let last=0;function loop(t){requestAnimationFrame(loop);if(anim){step();paint();const l=picked()[0];if(anim&&l&&$('f_i'))for(const k of['i','ct','gm','h','s','sp','dp']){const f=$('f_'+k);if(f){f.value=l[k];fill(f);setOut('f_'+k,l[k])}}}
+ else if(!calm&&t-last>90&&S.lamps.some(l=>l.mode==='fx'&&l.on)){last=t;paint()}}
+const ro=new ResizeObserver(build);ro.observe(svg);ro.observe($('plan'));
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+let again=null;try{again=JSON.parse(sessionStorage.getItem('regie-relance'));sessionStorage.removeItem('regie-relance')}catch{}
+const start=d=>{if(ok(d))S=norm(d);dress();build();ui();refresh();if(welcome)note(welcome);const e=essai();if(e?.run){if(e.i===4||again)trial();else keepTry({...e,run:false})}if(again&&net){lostAt=again.lost;if(!essai()?.run)finder(net.s.nodes.length?'Page rafraîchie. Clique sur « Connecter » et choisis la lampe.':'Page rafraîchie.')}autoJoin().then(gather)};hot?.ready?hot.ready(start):start(hot?.data);
+requestAnimationFrame(loop);
+}
+</script></body></html>
