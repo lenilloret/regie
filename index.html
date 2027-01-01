@@ -841,12 +841,12 @@ const planFeu=()=>ask('Nouveau plan de feu','Nom','Plan de feu '+(PJ.list.filter
 const IOS=!window.regieNatif&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 const AP={iPhone:'de l’iPhone',iPad:'de l’iPad'}[window.regieNatif?.ap]||(IOS||!/Macintosh/.test(navigator.userAgent)?'de l’appareil':'du Mac');
 let btOff=false;const canBT=!!navigator.bluetooth&&typeof Mesh!=='undefined',MK='regie-mesh-v1',links=new Map();
-if(canBT&&IOS)Mesh.Client.uuid=Mesh.long;
+if(canBT&&IOS){Mesh.Client.uuid=Mesh.long;Mesh.Client.doux=true}
 let net=null,job='',lines=[];
 // Le journal survit au rechargement : c'est souvent là qu'on en a besoin.
 const JK='regie-journal';{const v=LS.get(JK);if(Array.isArray(v))lines=v.slice(-200).map(String)}
 let logT;const keepLog=()=>{clearTimeout(logT);LS.set(JK,lines.slice(-200))},log=t=>{lines.push(new Date().toLocaleTimeString('fr-FR')+'  '+t);if(lines.length>300)lines.shift();clearTimeout(logT);logT=setTimeout(keepLog,1000)};
-addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 28'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
+addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 29'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
 if(IOS)log('Navigateur : '+(navigator.userAgent.match(/Bluefy\S*/)?.[0]||'autre')+', iOS '+(navigator.userAgent.match(/OS (\d+[_.\d]*)/)?.[1]||'?')+'. Bluetooth : '+(navigator.bluetooth?['requestDevice','getAvailability','getDevices'].map(f=>f+(typeof navigator.bluetooth[f]==='function'?' oui':' non')).join(', '):'absent')+'.');
 if(canBT)try{net=new Mesh.Net({load(){const t=localStorage.getItem(MK);return t?JSON.parse(t):null},save(s){localStorage.setItem(MK,JSON.stringify(s))}});net.save()}catch(e){net=null;log('Enregistrement impossible : '+e.message)}
 const freeNodes=()=>(net?.s.nodes||[]).filter(n=>!S.lamps.some(l=>l.ad===n.addr));
@@ -919,7 +919,7 @@ async function open(k,tries){
   // Chrome peut rendre une liaison morte en la disant ouverte : une lampe qui sait répondre doit le prouver.
   const sure=!!k.cl.node.model;let pong=sure;if(sure)await k.cl.ping().catch(()=>{pong=false;return proof(k)});
   if(k.quit||k.gone)throw Error('recherche arrêtée');
-  k.last='';k.heard=sure;k.pong=pong;k.deaf=sure&&!pong;k.pick=false;k.mute=k.due=0;k.from=performance.now();k.scan=false;k.beat=performance.now()-2000;k.ready=true;k.since=Date.now();back(k);
+  k.last='';k.heard=sure;k.pong=pong;k.deaf=sure&&!pong;k.pick=false;k.mute=k.due=0;k.from=performance.now();k.scan=false;k.beat=performance.now()-2000;k.ready=true;k.since=Date.now();k.rates=0;back(k);
  }catch(e){k.cl.drop();throw e}finally{k.busy=false;refresh()}
  const n=k.cl.node;if(n&&!n.model)k.cl.model().then(m=>{if(!m)return;n.model=m.name;net.save();dress();save();refresh()},()=>log('Modèle non communiqué.'));
 }
@@ -964,7 +964,7 @@ const spot=(dev,ms)=>new Promise((yes,no)=>{const c=new AbortController(),end=f=
 // et on ne la questionne plus. Si elle ne répond à rien, on le signale sans toucher à la liaison.
 async function beat(k){k.beating=true;const t=Date.now(),u=k.unsure;try{await k.cl.ping();if(k.mute||Date.now()-t>2000)k.last='';k.mute=0;k.heard=k.pong=true;k.unsure=false}
  catch(e){if(k.ready&&k.cl.online&&!/pas de réponse/.test(e.message)){log(`${nameOf(k)} : ${e.message}.`);k.cl.drop()}
-  else if(k.ready&&k.cl.online){k.mute++;if(k.mute<3)log(`${nameOf(k)} : pas de signe de vie (${k.mute}).`);if(k.mute>=2){if(k.pong)k.cl.drop();else if(k.heard){k.deaf=true;k.last=''}else k.unsure=true}}}
+  else if(k.ready&&k.cl.online){k.mute++;if(k.mute<3)log(`${nameOf(k)} : pas de signe de vie (${k.mute}).`);if(k.mute>=(IOS?8:2)){if(k.pong){log(nameOf(k)+' : plus aucun signe de vie, liaison relancée.');k.cl.drop()}else if(k.heard){k.deaf=true;k.last=''}else k.unsure=true}}}
  k.beat=performance.now()-(k.mute?4000:0);k.beating=false;if(u!==k.unsure)refresh()}
 // Si Chrome l'autorise (option expérimentale), les lampes connues reviennent sans aucun clic à l'ouverture.
 async function autoJoin(was){if(!net||!radio().getDevices)return;try{const ds=await radio().getDevices();
@@ -1078,14 +1078,17 @@ async function feed(l,k,now){
  // Un ordre inchangé est répété une fois, au cas où le premier se serait perdu.
  if(x===k.last&&(k.twice||now-k.at<700))return;
  k.sending=true;if(!k.due)k.due=now;
- try{if(!off&&k.dark!==false)await k.cl.cmd(Mesh.Cmd.on());await k.cl.cmd(f);k.twice=x===k.last;k.last=x;k.at=now;k.dark=off}
- catch(e){log(e.message);k.last='';if(k.cl.online)k.cl.drop()}finally{k.sending=false}
+ try{if(!off&&k.dark!==false)await k.cl.cmd(Mesh.Cmd.on());await k.cl.cmd(f);k.twice=x===k.last;k.last=x;k.at=now;k.dark=off;k.rates=0}
+ catch(e){log(e.message);k.last='';k.rates=(k.rates||0)+1;
+  // Dans Bluefy, un ordre raté repart : on ne coupe que si plusieurs de suite échouent.
+  if(k.cl.online&&!(IOS&&k.rates<4)){log(nameOf(k)+' : trop d’ordres ratés, liaison relancée.');k.cl.drop()}}finally{k.sending=false}
 }
 const tick=()=>{const now=performance.now();if(anim)step();for(const l of S.lamps){const k=l.ad&&links.get(l.ad);if(k?.ready&&!k.sending)feed(l,k,now)}
  for(const k of links.values())if(k.ready){
   // Chaque ordre est accusé par la lampe : s'il en venait et qu'il n'en vient plus, la liaison est morte.
   const ok=k.cl.okAt||0;if(ok>k.from){if(ok!==k.seen){k.seen=ok;k.heard=true;k.mute=0;k.beat=Math.max(k.beat,ok);if(k.unsure){k.unsure=false;refresh()}}if(k.due&&ok>=k.due)k.due=0;
-   if(k.due&&now-k.due>5000){log(nameOf(k)+' : ordres sans réponse.');k.due=0;k.cl.drop();continue}}
+   if(IOS&&k.due&&now-k.due>2500&&now-k.at>2500)k.last='';
+   if(k.due&&now-k.due>(IOS?25000:5000)){log(nameOf(k)+' : ordres sans réponse.');k.due=0;k.cl.drop();continue}}
   if(!k.beating&&!k.deaf&&now-k.beat>5000)beat(k)}};
 // Le Worker garde la cadence quand l'onglet passe en arrière-plan ; la minuterie simple prend le relais s'il est refusé.
 if(net){setInterval(tick,80);try{new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),80)']))).onmessage=tick}catch{}}
@@ -1093,7 +1096,7 @@ if(net){setInterval(tick,80);try{new Worker(URL.createObjectURL(new Blob(['setIn
 /* essai de connexion guidé : la régie chronomètre, l'utilisateur dit ce qu'il voit */
 const TRY=[['Lampe éteinte','Éteins la lampe avec son bouton, attends 10 secondes, rallume-la.'],['Bluetooth coupé','Coupe le Bluetooth '+AP+' 10 secondes, puis remets-le.'],['Hors de portée','Éloigne la lampe ou le Mac jusqu’à la coupure, puis rapproche-les.'],['Mac en veille','Mets le Mac en veille une minute, puis réveille-le.'],['Régie fermée','Ferme cet onglet et regarde si la lampe reste allumée. Rouvre ensuite la Régie et reconnecte la lampe.']];
 const essai=()=>LS.get('regie-essai'),keepTry=e=>LS.set('regie-essai',e);
-const report=()=>{const e=essai();return(e?'Essai de connexion\n'+TRY.map(([n],i)=>{const r=e.res[i];return n+' : '+(r?(r.s!=null?'revenue après '+r.s+' s':r.sure?'pas de coupure, liaison vérifiée':'pas de coupure vue')+(r.ok==null?'':r.ok?', bonne lumière':', mauvaise lumière'):'non fait')}).join('\n')+'\n\n':'')+'État : '+(net?net.s.nodes.map(n=>`fiche ${n.addr}${n.ok?'':' à configurer'}${S.lamps.some(l=>l.ad===n.addr)?', au plan':', hors plan'}, ${links.get(n.addr)?.ready?'connectée':'hors ligne'}`).join(' ; ')||'aucune fiche':'Bluetooth absent')+'\n\nJournal\n'+(lines.join('\n')||'vide')};
+const report=()=>{const e=essai();return(e?'Essai de connexion\n'+TRY.map(([n],i)=>{const r=e.res[i];return n+' : '+(r?(r.s!=null?'revenue après '+r.s+' s':r.sure?'pas de coupure, liaison vérifiée':'pas de coupure vue')+(r.ok==null?'':r.ok?', bonne lumière':', mauvaise lumière'):'non fait')}).join('\n')+'\n\n':'')+(IOS?'Envois : '+JSON.stringify(Mesh.Client.suivi)+'\n':'')+'État : '+(net?net.s.nodes.map(n=>`fiche ${n.addr}${n.ok?'':' à configurer'}${S.lamps.some(l=>l.ad===n.addr)?', au plan':', hors plan'}, ${links.get(n.addr)?.ready?'connectée':'hors ligne'}`).join(' ; ')||'aucune fiche':'Bluetooth absent')+'\n\nJournal\n'+(lines.join('\n')||'vide')};
 function trialBack(s){const e=essai();if(!e?.run)return;e.res[e.i]={s};e.run=false;e.ask=true;keepTry(e);trial()}
 function trial(msg){const e=essai()||{i:0,res:[],run:false},on=[...links.values()].some(k=>k.ready),away=[...links.values()].some(k=>k.loop||k.lost);
  dialog(`<div id="essai"><h2>Essai de connexion</h2><p class="sub" role="status">${esc(msg||(e.run?away?waiting().length?'Il faut rechoisir la lampe : « Connecter la lampe ».':'Coupure vue. La régie cherche la lampe…':'J’attends la coupure.':e.ask?'La lampe est revenue. A-t-elle repris la bonne lumière ?':on?'Cinq coupures à provoquer, une par une. La régie chronomètre le retour.':'Connecte d’abord la lampe.'))}</p>
