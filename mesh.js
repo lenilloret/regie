@@ -116,7 +116,18 @@ const Tk = {
     const m = p[9] & 127, i = (p[8] << 2 | p[7] >> 6) / 10, on = !!(p[1] & 1);
     return m === 2 ? { on, i, k: ((p[7] & 63) << 4 | p[6] >> 4) * 10 + (p[5] & 4 ? 10000 : 0), gm: ((p[6] & 15) << 3 | p[5] >> 5) - 10 } : m === 1 ? { on, i, h: (p[7] & 63) << 3 | p[6] >> 5, s: (p[6] & 31) << 2 | p[5] >> 6 } : null; },
 };
+// Neewer : Bluetooth simple, sans appairage. Chaque ordre part seul, sans réponse à attendre : 0x78, nature, longueur, valeurs, somme.
+// Formes relevées par keefo/NeewerLite et taburineagle/NeewerLite-Python (licence MIT), jamais encore vérifiées ici sur une vraie lampe.
+const NW = { svc: '69400001-b5a3-f393-e0a9-e50e24dcca99', ecrit: '69400002-b5a3-f393-e0a9-e50e24dcca99', dit: '69400003-b5a3-f393-e0a9-e50e24dcca99' };
+const nw = (tag, ...p) => { const o = [0x78, tag, p.length, ...p]; return Uint8Array.from([...o, o.reduce((a, b) => a + b, 0) & 255]); };
+const Nw = ({ k = [3200, 5600], long = false } = {}) => ({
+  on: () => nw(0x81, 1), off: () => nw(0x81, 2), lire: () => nw(0x84),
+  cct: (t, i, gm = 0) => { const v = clamp(i, 0, 100), c = clamp(clamp(t, k[0], k[1]) / 100, 0, 255); return long ? cat(nw(0x82, v), nw(0x83, c)) : nw(0x87, v, c, (clamp(gm, -10, 10) + 10) * 5, 0, 0); },
+  hsi: (h, s, i) => { h = clamp(h, 0, 360); return nw(0x86, h & 255, h >> 8, clamp(s, 0, 100), clamp(i, 0, 100)); },
+});
 const VENDOR = '03f6:1000', TELINK = '0211:';
+// L'ordre SmallRig existe sous deux écritures : courte (0x24) et complète, avec le numéro du constructeur.
+const LONGUE = [0xe4, 0xf6, 3], enLong = a => cat(LONGUE, a.slice(1)), enCourt = p => LONGUE.every((b, i) => p[i] === b) ? cat([0x24], p.slice(3)) : p;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const limit = (p, ms, m) => { let t; return Promise.race([p, new Promise((_, r) => t = setTimeout(() => r(Error(m)), ms))]).finally(() => clearTimeout(t)); };
@@ -188,13 +199,14 @@ class Client {
   get node() { return this.s.nodes.find(n => n.addr === this.a) || null; }
   get online() { return !!this.gatt?.on; }
   get tk() { return this.node?.proto === 'tk'; } // amaran et Aputure
+  get nw() { return this.node?.proto === 'nw'; } // Neewer
   save() { this.net.save(); }
   seq() { return this.net.seq(); }
   remove() { this.net.forget(this.a); this.a = null; }
 
   /* Liaison GATT */
   static uuid = n => n; static doux = false; static allure = 0; static envers = false; static etape = () => {}; static suivi = suivi;
-  async open(device, svc, i, o, onPdu) {
+  async open(device, svc, i, o, onPdu, brut) {
     let g; const c = { on: false }, mine = () => { if (owner.get(device) !== c) throw Error('tentative remplacée'); }, prev = owner.get(device);
     owner.set(device, c); let step = 'connexion';
     try {
@@ -203,7 +215,7 @@ class Client {
       await pas(1, 'liaison'); g = await limit(device.gatt.connect(), 10000, 'connexion sans réponse'); mine(); this.reached = true; step = 'service'; await pas(2, 'recherche du service');
       const s = await limit(g.getPrimaryService(Client.uuid(svc)), 10000, 'service sans réponse');
       step = 'caractéristiques'; await pas(3, 'ouverture des canaux');
-      let tx = await limit(s.getCharacteristic(Client.uuid(i)), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(Client.uuid(o)), 8000, 'caractéristique sans réponse'); const j = joiner(onPdu); step = 'notifications';
+      let tx = await limit(s.getCharacteristic(Client.uuid(i)), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(Client.uuid(o)), 8000, 'caractéristique sans réponse'); const j = brut ? onPdu : joiner(onPdu); step = 'notifications';
       // Le même message peut arriver par plusieurs objets : le premier qui parle est gardé, les autres sont ignorés.
       let source = null, annonces = false; const oreilles = [];
       const entre = (o, v) => {
@@ -220,10 +232,10 @@ class Client {
         if (Client.doux && e?.type && c.on) this.log('Coupure annoncée par l’appareil.');
         c.on = false; clearInterval(guet); for (const r of oreilles) try { r.o.removeEventListener('characteristicvaluechanged', r.h); } catch {} device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) owner.delete(device); c.lost?.(); }; c.end = lost;
       device.addEventListener('gattserverdisconnected', lost);
-      await pas(4, 'abonnement aux réponses'); const abo = await limit(rx.startNotifications(), 8000, 'notifications refusées'); mine();
+      await pas(4, 'abonnement aux réponses'); const abo = await limit(rx.startNotifications(), 8000, 'notifications refusées').catch(e => { if (brut) return null; throw e; }); mine();
       if (Client.doux) { if (abo && abo !== rx && abo.addEventListener) ecoute(abo); await sleep(allure().abo * this.pause); if (allure().deux) { await limit(rx.startNotifications(), 8000, 'notifications refusées').catch(() => {}); await sleep(500 * this.pause); } mine(); } // Bluefy répond « abonné » avant de l'être vraiment
       c.on = true;
-      c.write = async (t, d) => { for (const f of frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); if (Client.doux) { await posement(c, tx, f); continue; } await limit(tx.writeValueWithoutResponse ? tx.writeValueWithoutResponse(f) : tx.writeValue(f), 4000, 'liaison bloquée').catch(e => { throw asErr(e, 'envoi refusé'); }); } };
+      c.write = async (t, d) => { for (const f of brut ? [d] : frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); if (Client.doux) { await posement(c, tx, f); continue; } await limit(brut && tx.properties && !tx.properties.writeWithoutResponse && tx.writeValueWithResponse ? tx.writeValueWithResponse(f) : tx.writeValueWithoutResponse ? tx.writeValueWithoutResponse(f) : tx.writeValue(f), 4000, 'liaison bloquée').catch(e => { throw asErr(e, 'envoi refusé'); }); } };
       // Liaison ouverte mais muette : on se réabonne et on change de façon d'écrire, sans raccrocher.
       c.tour = 0; c.secoue = async () => {
         const n = ++c.tour, neuf = async u => { if (n === 2) { const l = await limit((async () => s.getCharacteristics())(), 4000, 'liste sans réponse').catch(() => []); const x = [...(l || [])].find(x => parseInt(String(x.uuid).replace(/^0x/i, '').slice(0, 8), 16) === u); if (x) return x; } return limit(s.getCharacteristic(Client.uuid(u)), 4000, 'caractéristique sans réponse'); };
@@ -282,9 +294,10 @@ class Client {
     for (let n = 1; n <= tries && (n <= 3 || Date.now() < Math.max(t0 + 40000, this.until || 0)); n++) {
       const t = Date.now(); if (n > 1) this.onTry?.(n);
       try {
-        const g = await this.open(device, 0x1828, 0x2add, 0x2ade, (t, d) => this.recv(t, d));
+        const g = this.nw ? await this.open(device, NW.svc, NW.ecrit, NW.dit, d => { if ((this.dits = (this.dits || 0) + 1) <= 4) this.log('Lampe → ' + hex(d)); }, true) : await this.open(device, 0x1828, 0x2add, 0x2ade, (t, d) => this.recv(t, d));
         this.gatt = g; this.segs = new Map(); this.done = new Map(); this.last = new Map(); this.acks = new Map();
         g.lost = () => { if (this.gatt === g) this.gatt = null; for (const w of [...this.waits]) w.fail(Error('lampe déconnectée')); this.onState(); };
+        if (this.nw) { this.sourd = false; if (tries > 1) this.log(`Liaison ouverte en ${((Date.now() - t) / 1000).toFixed(1)} s, essai ${n}.`); this.onState(); return; }
         if (Client.doux) Client.etape(5, 'premier échange'); await sleep(400 * this.pause); // laisse arriver la balise réseau
         this.sourd = false; if (Client.doux) for (let i = 1; !g.recus; i++) { try { await this.filter([0, 0]); } catch (e) { if (g.on && i > 2 && this.nodeOk(device)) { this.sourd = true; this.log('Aucune réponse ne remonte : ordres envoyés sans confirmation.' + g.bilan()); break; } if (!g.on || i > 2) throw Object.assign(Error('la lampe ne répond pas sur cette liaison.' + g.bilan()), { step: 'premier échange' }); if (!g.recus) await g.secoue(); } }
         if (!this.sourd) try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2), this.me !== 1 && this.s.nodes.some(n => n.proto === 'tk') ? be(1, 2) : [])); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
@@ -309,6 +322,11 @@ class Client {
 
   /* Émission d'un message, segmenté au besoin */
   send(dst, access, dev) {
+    const n = this.node; if (n?.proto === 'nw') return this.run(() => this.gatt.write(0, access));
+    if (dev || n?.proto || !n?.pre || access[0] !== 0x24) return this.emet(dst, access, dev);
+    return n.pre === 1 ? this.emet(dst, enLong(access), dev) : this.emet(dst, access, dev).then(() => this.emet(dst, enLong(access), dev));
+  }
+  emet(dst, access, dev) {
     return this.run(async () => {
       const key = dev ? unhex(this.node.dev) : this.app, hdr = dev ? 0 : 64 | this.aid, iv = this.s.iv, seq = this.seq();
       const u = ccm(key, aNonce(dev, 0, seq, this.me, dst, iv), access, 4), net = (s, pdu) => this.gatt.write(0, encNet(this.k, { ttl: this.ttl ?? 5, seq: s, src: this.me, dst, iv, pdu }));
@@ -353,7 +371,7 @@ class Client {
   }
   access(m, seq, hdr, szmic, u) {
     const dev = !(hdr & 64), o = this.node; if (!o || m.src < o.addr || m.src >= o.addr + Math.max(1, o.els)) return;
-    try { const p = ccm(dev ? unhex(this.node.dev) : this.app, aNonce(dev, szmic, seq, m.src, m.dst, m.iv), u, szmic ? 8 : 4, true); if (!dev && this.tk) { const e = Tk.lit(p); this.dits = (this.dits || 0) + 1; if (this.dits <= 4) this.log('Lampe → ' + hex(p) + (e ? ' ' + JSON.stringify(e) : '')); if (e) this.etat = e; return this.emit({ src: m.src, dev, p }); }
+    try { const brut = ccm(dev ? unhex(this.node.dev) : this.app, aNonce(dev, szmic, seq, m.src, m.dst, m.iv), u, szmic ? 8 : 4, true), p = dev || this.tk ? brut : enCourt(brut); if (!dev && this.tk) { const e = Tk.lit(p); this.dits = (this.dits || 0) + 1; if (this.dits <= 4) this.log('Lampe → ' + hex(p) + (e ? ' ' + JSON.stringify(e) : '')); if (e) this.etat = e; return this.emit({ src: m.src, dev, p }); }
       if (!dev && p[0] === 0x24 && p[1] === 0x39) { this.okAt = performance.now(); if (p[3]) this.log('Ordre refusé par la lampe : ' + hex(p)); return; } // accusé de réception d'un ordre
       if (!dev && !(p[1] === 0x32 && this.told)) { this.log('Lampe → ' + hex(p)); if (p[1] === 0x32) this.told = true; } this.emit({ src: m.src, dev, p }); } catch { this.log('Message illisible reçu de la lampe.'); }
   }
@@ -375,14 +393,35 @@ class Client {
     const tel = !els.some(e => e.ven.includes(VENDOR)) && (le(1) === 0x0211 || els.some(e => e.ven.some(v => v.startsWith(TELINK)))); if (tel) { n.proto = 'tk'; n.pid = h4(le(3)); this.log('Lampe de la famille amaran et Aputure.'); } else delete n.proto;
     let at = els.findIndex(e => e.ven.includes(VENDOR)); const known = at >= 0; if (!known) at = Math.max(0, tel ? els.findIndex(e => e.ven.some(v => v.startsWith(TELINK))) : -1, els.findIndex(e => e.ven.length));
     const list = known ? [VENDOR] : els[at]?.ven || []; if (!known && !tel) this.log('Modèle de commande habituel absent : essai avec ' + (list.join(' ') || 'aucun'));
-    n.ctl = n.addr + at; let bound = 0;
-    for (const m of list) { const [cid, id] = m.split(':').map(x => parseInt(x, 16)); r = await this.ask(n.addr, cat([0x80, 0x3d, n.ctl & 255, n.ctl >> 8, 0, 0, cid & 255, cid >> 8, id & 255, id >> 8]), true, op(0x80, 0x3e), 'liaison'); if (r[2]) this.log(`Liaison ${m} refusée (code ${r[2]})`); else bound++; }
+    n.ctl = n.addr + at; let bound = 0; n.alts = [];
+    // Le modèle de commande peut exister sur plusieurs éléments : on les ouvre tous, puis la lampe dit lequel répond.
+    for (const [i, e] of els.entries()) for (const m of i === at ? list : tel ? [] : known ? e.ven.filter(v => v === VENDOR) : e.ven) {
+      const a = n.addr + i, [cid, id] = m.split(':').map(x => parseInt(x, 16)); r = await this.ask(n.addr, cat([0x80, 0x3d, a & 255, a >> 8, 0, 0, cid & 255, cid >> 8, id & 255, id >> 8]), true, op(0x80, 0x3e), 'liaison');
+      if (r[2]) this.log(`Liaison ${m} refusée (code ${r[2]})`); else { if (i === at) bound++; if (!n.alts.includes(a)) n.alts.push(a); } }
     if (!bound) throw Error('aucun modèle de commande utilisable');
     n.ok = true; this.save(); this.log('Lampe configurée.');
   }
+  // Une SmallRig appairée peut rester sourde à nos ordres : autre écriture, ou commande sur un autre élément. On essaie tout une fois,
+  // on garde ce qui répond. Si rien ne répond, les ordres partent sous les deux écritures : une lampe ignore celle qu'elle ne connaît pas.
+  async dialecte() {
+    const n = this.node; if (!n || n.proto || n.dit || this.sourd) return true;
+    if (n.model && !n.pre) { n.dit = 1; this.save(); return true; } // elle a déjà dit son modèle avec l'écriture courte
+    if (n.pre === 2) return false;
+    if (!n.alts) await this.configure().catch(e => { if (!this.online) throw e; this.log('Nouvelle configuration : ' + e.message); });
+    const repond = async () => {
+      for (const q of [Cmd.version(), Cmd.status()]) try { const r = await this.ask(n.ctl, q, false, r => r[0] === 0x24 && r, 'langage', 1500, 1); this.carte = r.slice(1); return true; } catch (e) { if (!this.online) throw e; }
+      const t = performance.now(); await this.cmd(Cmd.on()); for (let i = 0; i < 12 && !(this.okAt >= t); i++) await sleep(100); return this.okAt >= t; };
+    const ctl = n.ctl;
+    for (const a of [ctl, ...(n.alts || []).filter(a => a !== ctl)]) for (const p of [0, 1]) {
+      n.ctl = a; n.pre = p; if (!await repond()) continue;
+      n.dit = 1; if (!p) delete n.pre; this.save(); this.log(`La lampe comprend nos ordres : écriture ${p ? 'complète' : 'courte'}, élément ${a - n.addr}.`); return true; }
+    n.ctl = ctl; n.pre = 2; this.save(); this.log('La lampe ne confirme aucun ordre. Ils partent sous les deux écritures.'); return false;
+  }
+  // Une Neewer n'a ni clé ni appairage : une fiche suffit pour la retrouver.
+  neewer(device) { const addr = this.s.next; this.s.next = addr + 1; this.s.nodes.push({ name: device.name || 'Neewer', addr, els: 1, dev: '', ctl: addr, ok: true, sure: true, proto: 'nw' }); this.a = addr; this.save(); }
   cmd(p) { return this.send(this.node.ctl, p, false); }
   async read(p) { return (await this.ask(this.node.ctl, p, false, r => r[0] === 0x24 && r, 'lecture', 2500)).slice(1); }
-  async forget() { await this.ask(this.node.addr, Uint8Array.of(0x80, 0x49), true, p => p[0] === 0x80 && p[1] === 0x4a && p, 'libération'); this.remove(); this.drop(); }
+  async forget() { if (this.nw) return this.forgetLocal(); await this.ask(this.node.addr, Uint8Array.of(0x80, 0x49), true, p => p[0] === 0x80 && p[1] === 0x4a && p, 'libération'); this.remove(); this.drop(); }
   async check(ms = 4000, tries = 2) { await this.ask(this.node.addr, Uint8Array.of(0x80, 8, 0), true, p => p[0] === 2 && p, 'identité', ms, tries); }
   // Ouvre la liaison et cherche laquelle de nos lampes est au bout. D'abord sans relais (TTL 0) : seule la lampe reliée peut répondre.
   async find(device, addrs, tries) {
@@ -392,6 +431,7 @@ class Client {
   }
   // Signe de vie : la version (la RC 100C y répond), sinon le TTL, sinon la composition. On garde la question qui marche.
   async ping() {
+    if (this.nw) return this.cmd(nw(0x84)); // l'envoi lui-même échoue si la liaison est morte
     const n = this.node.addr, ways = {
       version: () => this.ask(this.node.ctl, Cmd.version(), false, r => r[0] === 0x24 && r, 'présence', 2500, 1),
       ttl: () => this.ask(n, Uint8Array.of(0x80, 0x0c), true, p => p[0] === 0x80 && p[1] === 0x0e && p, 'présence', 2500, 1),
@@ -399,8 +439,8 @@ class Client {
     let err; for (const m of this.how ? [this.how] : Object.keys(ways)) try { await ways[m](); this.how = m; return; } catch (e) { err = e; if (!this.online) break; }
     throw err;
   }
-  async model() { if (this.tk) return null; const m = String.fromCharCode(...await this.read(Cmd.version())).match(/([A-Za-z0-9][A-Za-z0-9 +.-]*)\w*?_V([\w.]+)\W*$/); return m && { name: m[1].trim(), ver: m[2] }; }
+  async model() { if (this.node?.proto) return null; const lu = this.carte; this.carte = null; const lire = t => String.fromCharCode(...t), t = lu && /_V/.test(lire(lu)) ? lu : await this.read(Cmd.version()), m = lire(t).match(/([A-Za-z0-9][A-Za-z0-9 +.-]*)\w*?_V([\w.]+)\W*$/); return m && { name: m[1].trim(), ver: m[2] }; }
   forgetLocal() { this.remove(); this.drop(); }
 }
-return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Tk, Net, Client, halt, sleep, rnd, long, asErr };
+return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Tk, Nw, NW, Net, Client, halt, sleep, rnd, long, asErr };
 })();
