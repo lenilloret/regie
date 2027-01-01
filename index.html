@@ -169,7 +169,7 @@ aside{gap:8px;padding:12px 14px}dialog{max-height:calc(100vh - 24px)}
 <div class="gm"><label for="gm">Général <b id="gmv">100 %</b></label><input id="gm" type="range" min="0" max="100" value="100"></div>
 <button id="bo" aria-pressed="false">Noir</button></footer>
 <dialog id="dlg"></dialog>
-<script src="mesh.js?v=30"></script>
+<script src="mesh.js?v=31"></script>
 <script>
 {
 const $=i=>document.getElementById(i),KEY='regie-v1';
@@ -846,7 +846,7 @@ let net=null,job='',pasBT='',lines=[];
 // Le journal survit au rechargement : c'est souvent là qu'on en a besoin.
 const JK='regie-journal';{const v=LS.get(JK);if(Array.isArray(v))lines=v.slice(-200).map(String)}
 let logT;const keepLog=()=>{clearTimeout(logT);LS.set(JK,lines.slice(-200))},log=t=>{lines.push(new Date().toLocaleTimeString('fr-FR')+'  '+t);if(lines.length>300)lines.shift();clearTimeout(logT);logT=setTimeout(keepLog,1000)};
-addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 30'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
+addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 31'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
 if(IOS)log('Navigateur : '+(navigator.userAgent.match(/Bluefy\S*/)?.[0]||'autre')+', iOS '+(navigator.userAgent.match(/OS (\d+[_.\d]*)/)?.[1]||'?')+'. Bluetooth : '+(navigator.bluetooth?['requestDevice','getAvailability','getDevices'].map(f=>f+(typeof navigator.bluetooth[f]==='function'?' oui':' non')).join(', '):'absent')+'.');
 if(canBT)try{net=new Mesh.Net({load(){const t=localStorage.getItem(MK);return t?JSON.parse(t):null},save(s){localStorage.setItem(MK,JSON.stringify(s))}});net.save()}catch(e){net=null;log('Enregistrement impossible : '+e.message)}
 const freeNodes=()=>(net?.s.nodes||[]).filter(n=>!S.lamps.some(l=>l.ad===n.addr));
@@ -903,13 +903,13 @@ let giveUp=null,trying=null;
 const chooser=f=>IOS?chooserIOS(f):Promise.race([radio().requestDevice({filters:f.map(s=>({services:[s]})),optionalServices:[0x1827,0x1828]}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
 // Bluefy : identifiants en toutes lettres, et notre fenêtre s'efface pour ne pas passer devant sa liste. Si rien ne vient, on peut demander tous les appareils.
 let tout=false,rate=false;
-async function chooserIOS(f){const all=tout,ids=[0x1827,0x1828].map(Mesh.long);tout=false;rate=true;pasBT='';if(dlg.open)dlg.close();note('Choisis ta lampe dans la liste de Bluefy.');
+async function chooserIOS(f){const all=tout,ids=[0x1827,0x1828].map(Mesh.long);tout=false;rate=true;pasBT='';Object.assign(Mesh.Client.suivi,{brut:'',recus:0,envois:0,refus:0,tard:0,ok:0,max:0,motif:''});if(dlg.open)dlg.close();note('Choisis ta lampe dans la liste de Bluefy.');
  log('Liste de Bluefy demandée'+(all?', tous les appareils.':'.'));const late=setTimeout(()=>{log('Toujours aucune réponse de la liste après 8 s.');note('Pas de liste à l’écran ? Réglages, puis « Mes lampes ».')},8000);
  try{const d=await Promise.race([radio().requestDevice(all?{acceptAllDevices:true,optionalServices:ids}:{filters:f.map(s=>({services:[Mesh.long(s)]})),optionalServices:ids}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
   if(!d?.gatt)throw Error('Bluefy n’a rendu aucun appareil.');rate=false;log('Appareil choisi.');return d}
  catch(x){const e=Mesh.asErr(x,'Bluefy n’a rendu aucune lampe');log('Liste de Bluefy : '+(e.name||'')+' '+e.message);throw e}
  finally{clearTimeout(late);if(job&&!dlg.open)finder()}}
-const why=e=>e.name==='NotFoundError'&&!e.step?'Aucune lampe choisie.':e.message+(IOS&&pasBT&&!/annulée/.test(e.message)?' Arrêt à l’étape '+pasBT+', version 30.':'');
+const why=e=>e.name==='NotFoundError'&&!e.step?'Aucune lampe choisie.':e.message+(IOS&&pasBT&&!/annulée/.test(e.message)?' Arrêt à l’étape '+pasBT+', version 31.':'');
 // Ouvre la liaison, termine la configuration si besoin, puis laisse la boucle d'envoi appliquer le plan.
 async function open(k,tries){
  k.busy=true;k.ready=false;k.dark=undefined;refresh();

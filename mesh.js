@@ -146,7 +146,10 @@ const halt = device => { const c = owner.get(device); owner.delete(device); devi
 // Plusieurs allures de connexion, de la plus vive à la plus patiente : chaque échec passe à la suivante, celle qui marche est gardée.
 const ALLURES = [{ pas: 120, abo: 900 }, { pas: 500, abo: 2000 }, { pas: 500, abo: 3500, deux: true }];
 const allure = () => ALLURES[Client.allure % ALLURES.length], suivante = () => { Client.allure = (Client.allure + 1) % ALLURES.length; };
-const suivi = { recus: 0, envois: 0, refus: 0, tard: 0, ok: 0, max: 0, motif: '' }; let file = Promise.resolve();
+// Une réponse peut arriver en vue, en tampon, en liste de nombres ou en texte (base64 ou hexadécimal) selon le navigateur.
+const octets = v => v == null ? null : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice() : Object.prototype.toString.call(v) === '[object ArrayBuffer]' ? new Uint8Array(v).slice()
+  : typeof v === 'string' ? (/^([0-9a-f]{2})+$/i.test(v) ? unhex(v.toLowerCase()) : Uint8Array.from(atob(v), c => c.charCodeAt(0))) : v.buffer ? new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength ?? v.buffer.byteLength).slice() : Uint8Array.from(Array.isArray(v) ? v : Object.values(v));
+const suivi = { brut: '', recus: 0, envois: 0, refus: 0, tard: 0, ok: 0, max: 0, motif: '' }; let file = Promise.resolve();
 const posement = (c, tx, f) => { const p = file.then(async () => {
   for (let n = 1; ; n++) {
     if (!c.on) throw Error('lampe déconnectée'); const t = performance.now(); suivi.envois++;
@@ -185,21 +188,34 @@ class Client {
       await pas(1, 'liaison'); g = await limit(device.gatt.connect(), 10000, 'connexion sans réponse'); mine(); this.reached = true; step = 'service'; await pas(2, 'recherche du service');
       const s = await limit(g.getPrimaryService(Client.uuid(svc)), 10000, 'service sans réponse');
       step = 'caractéristiques'; await pas(3, 'ouverture des canaux');
-      const tx = await limit(s.getCharacteristic(Client.uuid(i)), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(Client.uuid(o)), 8000, 'caractéristique sans réponse'), j = joiner(onPdu); step = 'notifications';
-      let source = 0, autre = null; const ecoute = o => e => { if (source && o !== source) return; const v = e?.target?.value || (o === 2 ? autre : rx).value; if (v) source = o; suivi.recus++; c.recus = (c.recus || 0) + 1; if (v) j((v.buffer ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v)).slice()); };
-      const h = ecoute(1), h2 = ecoute(2); rx.addEventListener('characteristicvaluechanged', h);
+      let tx = await limit(s.getCharacteristic(Client.uuid(i)), 8000, 'caractéristique sans réponse'), rx = await limit(s.getCharacteristic(Client.uuid(o)), 8000, 'caractéristique sans réponse'); const j = joiner(onPdu); step = 'notifications';
+      // Le même message peut arriver par plusieurs objets : le premier qui parle est gardé, les autres sont ignorés.
+      let source = null, annonces = false; const oreilles = [];
+      const entre = (o, v) => {
+        if (source && o !== source) return; suivi.recus++; c.recus = (c.recus || 0) + 1; let b = null; try { b = octets(v); } catch {}
+        if (Client.doux && c.recus <= 3) { suivi.brut = b ? hex(b) : 'illisible ' + Object.prototype.toString.call(v) + ' ' + typeof v; this.log('Reçu : ' + suivi.brut.slice(0, 60)); }
+        if (b?.length) { source = o; j(b); } };
+      const ecoute = o => { const h = e => { annonces = true; const v = e?.target?.value ?? e?.detail?.value ?? o.value; const r = oreilles.find(r => r.o === o); if (r) r.vu = o.value; entre(o, v); }; o.addEventListener('characteristicvaluechanged', h); const r = oreilles.find(r => r.o === o); if (r) { try { o.removeEventListener('characteristicvaluechanged', r.h); } catch {} r.h = h; } else oreilles.push({ o, h, vu: o.value }); };
+      ecoute(rx);
+      // Certains navigateurs changent la valeur sans prévenir : on regarde aussi de nous-mêmes.
+      const guet = Client.doux ? setInterval(() => { if (!annonces) for (const r of oreilles) if (r.o.value && r.o.value !== r.vu) { r.vu = r.o.value; if (!source) this.log('Valeur changée sans annonce.'); entre(r.o, r.vu); } }, 8) : 0;
       const lost = e => {
         // Une annonce de coupure en retard, venue de la liaison précédente : si la lampe est toujours là, on l'ignore.
         if (Client.doux && e?.type && device.gatt.connected) { this.log('Annonce de coupure mise en doute : la lampe se dit toujours reliée.'); setTimeout(() => { if (owner.get(device) === c && !device.gatt.connected) lost(); }, 300); return; }
         if (Client.doux && e?.type && c.on) this.log('Coupure annoncée par l’appareil.');
-        c.on = false; rx.removeEventListener('characteristicvaluechanged', h); autre?.removeEventListener?.('characteristicvaluechanged', h2); device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) owner.delete(device); c.lost?.(); }; c.end = lost;
+        c.on = false; clearInterval(guet); for (const r of oreilles) try { r.o.removeEventListener('characteristicvaluechanged', r.h); } catch {} device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) owner.delete(device); c.lost?.(); }; c.end = lost;
       device.addEventListener('gattserverdisconnected', lost);
       await pas(4, 'abonnement aux réponses'); const abo = await limit(rx.startNotifications(), 8000, 'notifications refusées'); mine();
-      if (Client.doux) { if (abo && abo !== rx && abo.addEventListener) { autre = abo; abo.addEventListener('characteristicvaluechanged', h2); } await sleep(allure().abo * this.pause); if (allure().deux) { await limit(rx.startNotifications(), 8000, 'notifications refusées').catch(() => {}); await sleep(500 * this.pause); } mine(); } // Bluefy répond « abonné » avant de l'être vraiment
+      if (Client.doux) { if (abo && abo !== rx && abo.addEventListener) ecoute(abo); await sleep(allure().abo * this.pause); if (allure().deux) { await limit(rx.startNotifications(), 8000, 'notifications refusées').catch(() => {}); await sleep(500 * this.pause); } mine(); } // Bluefy répond « abonné » avant de l'être vraiment
       c.on = true;
-      c.write = async (t, d) => { for (const f of frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); if (Client.doux) { await posement(c, tx, f); continue; } await limit(tx.writeValueWithoutResponse ? tx.writeValueWithoutResponse(f) : tx.writeValue(f), 4000, 'liaison bloquée').catch(e => { throw asErr(e, 'envoi refusé'); }); } };
+      c.write = async (t, d) => { for (const f of frags(t, d)) { if (!c.on) throw Error('lampe déconnectée'); if (Client.doux) { await posement(c, c.ferme && tx.writeValueWithResponse ? { writeValue: x => tx.writeValueWithResponse(x) } : tx, f); continue; } await limit(tx.writeValueWithoutResponse ? tx.writeValueWithoutResponse(f) : tx.writeValue(f), 4000, 'liaison bloquée').catch(e => { throw asErr(e, 'envoi refusé'); }); } };
       // Liaison ouverte mais muette : on se réabonne et on change de façon d'écrire, sans raccrocher.
-      c.secoue = async () => { Client.envers = !Client.envers; this.log('Rien reçu : nouvel abonnement, écriture ' + (Client.envers ? 'B' : 'A') + '.'); await limit(rx.startNotifications(), 4000, 'notifications refusées').catch(() => {}); await sleep(600 * this.pause); mine(); };
+      c.tour = 0; c.secoue = async () => {
+        const n = ++c.tour, neuf = async u => { if (n === 2) { const l = await limit(s.getCharacteristics(), 4000, 'liste sans réponse').catch(() => []); const x = [...(l || [])].find(x => parseInt(String(x.uuid).replace(/^0x/i, '').slice(0, 8), 16) === u); if (x) return x; } return limit(s.getCharacteristic(Client.uuid(u)), 4000, 'caractéristique sans réponse'); };
+        Client.envers = !Client.envers; this.log(`Rien reçu : ${['', 'nouvel abonnement', 'canaux rouverts par la liste', 'canaux rouverts, écriture avec accusé'][n] || 'nouvel essai'}, écriture ${Client.envers ? 'B' : 'A'}.`);
+        try { if (n > 1) { await limit(rx.stopNotifications?.() ?? Promise.resolve(), 2000, 'arrêt sans réponse').catch(() => {}); tx = await neuf(i); rx = await neuf(o); } const a = await limit(rx.startNotifications(), 4000, 'notifications refusées'); ecoute(rx); if (a && a !== rx && a.addEventListener) ecoute(a); } catch (x) { this.log('Abonnement : ' + asErr(x, 'refus').message); }
+        c.ferme = n === 3; await sleep(700 * this.pause); mine(); };
+      c.bilan = () => { const p = x => { try { return Object.keys(Object.getPrototypeOf(x.properties || {})).concat(Object.keys(x.properties || {})).filter((k, i, a) => x.properties[k] === true && a.indexOf(k) === i).join('+') || '?'; } catch { return '?'; } }; return ` ${suivi.recus ? suivi.recus + ' réceptions, dernière ' + String(suivi.brut).slice(0, 24) : 'Rien reçu'} ; ${suivi.envois} envois : ${suivi.ok} acceptés, ${suivi.tard} sans réponse, ${suivi.refus} refusés ; canaux ${p(tx)} et ${p(rx)}.`; };
       c.close = () => { c.on = false; device.removeEventListener('gattserverdisconnected', lost); if (owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } lost(); }; // fermer avant de prévenir : l'appelant peut se reconnecter aussitôt
       return c;
     } catch (x) { const e = asErr(x, 'refus à l’étape ' + step); e.step = step; c.end?.(); if (!owner.get(device) || owner.get(device) === c) { owner.delete(device); device.gatt.disconnect(); } throw e; }
@@ -211,7 +227,7 @@ class Client {
     for (let n = 1; ; n++) {
       if (n > 1) this.onTry?.(n); const avant = this.a;
       try { await this.pair(device, 3000); this.log('Allure ' + (Client.allure + 1) + ' : la lampe répond.'); return; }
-      catch (e) { this.log(`Appairage, essai ${n}, allure ${Client.allure + 1} : ${e.message} (${e.step || 'échange'})`); if (this.a !== avant || n > 3 || n > 1 && e.step === 'service') throw e; suivante(); await sleep(1500 * this.pause); }
+      catch (e) { this.log(`Appairage, essai ${n}, allure ${Client.allure + 1} : ${e.message} (${e.step || 'échange'})`); if (this.a !== avant || n > 2 || n > 1 && e.step === 'service') throw e; suivante(); await sleep(1500 * this.pause); }
     }
   }
   async pair(device, delai) {
@@ -227,7 +243,7 @@ class Client {
     const put = (t, d) => g.write(3, cat([t], d));
     try {
       const inv = Uint8Array.of(0); let cap;
-      for (let i = 1; !cap; i++) { await put(0, inv); try { cap = await get(1, 'capacités'); } catch (e) { if (!Client.doux || i > 2 || !g.on || g.recus || !/pas de réponse/.test(e.message)) throw e; await g.secoue(); } } if (!(cap[2] & 1)) throw Error('chiffrement non pris en charge');
+      for (let i = 1; !cap; i++) { await put(0, inv); try { cap = await get(1, 'capacités'); } catch (e) { if (!Client.doux) throw e; if (i > 3 || !g.on || g.recus || !/pas de réponse/.test(e.message)) { e.message += '.' + g.bilan(); throw e; } await g.secoue(); } } if (!(cap[2] & 1)) throw Error('chiffrement non pris en charge');
       const start = new Uint8Array(5); await put(2, start);
       const me = await ecdh(); await put(3, me.pub);
       const peer = await get(3, 'clé publique'); if (eq(peer, me.pub)) throw Error('clé publique invalide');
@@ -255,7 +271,7 @@ class Client {
         this.gatt = g; this.segs = new Map(); this.done = new Map(); this.last = new Map(); this.acks = new Map();
         g.lost = () => { if (this.gatt === g) this.gatt = null; for (const w of [...this.waits]) w.fail(Error('lampe déconnectée')); this.onState(); };
         if (Client.doux) Client.etape(5, 'premier échange'); await sleep(400 * this.pause); // laisse arriver la balise réseau
-        if (Client.doux) for (let i = 1; !g.recus; i++) { try { await this.filter([0, 0]); } catch (e) { if (!g.on || i > 2) throw Object.assign(Error('la lampe ne répond pas sur cette liaison'), { step: 'premier échange' }); if (!g.recus) await g.secoue(); } }
+        if (Client.doux) for (let i = 1; !g.recus; i++) { try { await this.filter([0, 0]); } catch (e) { if (!g.on || i > 3) throw Object.assign(Error('la lampe ne répond pas sur cette liaison.' + g.bilan()), { step: 'premier échange' }); if (!g.recus) await g.secoue(); } }
         try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2))); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
         if (tries > 1) this.log(`Liaison ouverte en ${((Date.now() - t) / 1000).toFixed(1)} s, essai ${n}.`); this.onState(); return;
       } catch (e) { err = e; this.log(`Connexion, essai ${n} : ${e.message} (${e.step || 'réseau'}, ${((Date.now() - t) / 1000).toFixed(1)} s)`); this.drop(); if (Client.doux) { suivante(); if (e.step === 'service' && n > 1) throw e; } if (n < tries) await sleep((Client.doux ? 1200 : 2000) * this.pause); }
