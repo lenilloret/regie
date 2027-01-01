@@ -205,6 +205,7 @@ class Client {
   remove() { this.net.forget(this.a); this.a = null; }
 
   /* Liaison GATT */
+  static sidus = () => false; // dit si un nom annoncé est celui d'une amaran ou d'une Aputure
   static uuid = n => n; static doux = false; static allure = 0; static envers = false; static etape = () => {}; static suivi = suivi;
   async open(device, svc, i, o, onPdu, brut) {
     let g; const c = { on: false }, mine = () => { if (owner.get(device) !== c) throw Error('tentative remplacée'); }, prev = owner.get(device);
@@ -295,12 +296,12 @@ class Client {
       const t = Date.now(); if (n > 1) this.onTry?.(n);
       try {
         const g = this.nw ? await this.open(device, NW.svc, NW.ecrit, NW.dit, d => { if ((this.dits = (this.dits || 0) + 1) <= 4) this.log('Lampe → ' + hex(d)); }, true) : await this.open(device, 0x1828, 0x2add, 0x2ade, (t, d) => this.recv(t, d));
-        this.gatt = g; this.segs = new Map(); this.done = new Map(); this.last = new Map(); this.acks = new Map();
+        this.gatt = g; this.bout = null; this.segs = new Map(); this.done = new Map(); this.last = new Map(); this.acks = new Map();
         g.lost = () => { if (this.gatt === g) this.gatt = null; for (const w of [...this.waits]) w.fail(Error('lampe déconnectée')); this.onState(); };
         if (this.nw) { this.sourd = false; if (tries > 1) this.log(`Liaison ouverte en ${((Date.now() - t) / 1000).toFixed(1)} s, essai ${n}.`); this.onState(); return; }
         if (Client.doux) Client.etape(5, 'premier échange'); await sleep(400 * this.pause); // laisse arriver la balise réseau
         this.sourd = false; if (Client.doux) for (let i = 1; !g.recus; i++) { try { await this.filter([0, 0]); } catch (e) { if (g.on && i > 2 && this.nodeOk(device)) { this.sourd = true; this.log('Aucune réponse ne remonte : ordres envoyés sans confirmation.' + g.bilan()); break; } if (!g.on || i > 2) throw Object.assign(Error('la lampe ne répond pas sur cette liaison.' + g.bilan()), { step: 'premier échange' }); if (!g.recus) await g.secoue(); } }
-        if (!this.sourd) try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2), this.me !== 1 && this.s.nodes.some(n => n.proto === 'tk') ? be(1, 2) : [])); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
+        if (!this.sourd) try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2), this.me !== 1 ? be(1, 2) : [])); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
         if (tries > 1) this.log(`Liaison ouverte en ${((Date.now() - t) / 1000).toFixed(1)} s, essai ${n}.`); this.onState(); return;
       } catch (e) { err = e; this.log(`Connexion, essai ${n} : ${e.message} (${e.step || 'réseau'}, ${((Date.now() - t) / 1000).toFixed(1)} s)`); this.drop(); if (Client.doux) { suivante(); if (e.step === 'service' && n > 1) throw e; } if (n < tries) await sleep((Client.doux ? 1200 : 2000) * this.pause); }
     }
@@ -353,7 +354,7 @@ class Client {
     }
     if (type !== 0 && type !== 2) return; this.sourd = false;
     const m = decNet(this.k, d, this.s.iv, type === 2); if (!m) return;
-    if (type === 2) return this.emit({ proxy: true, pdu: m.pdu });
+    if (type === 2) { if (m.pdu[0] === 3) this.bout = m.src; return this.emit({ proxy: true, pdu: m.pdu }); } // la lampe reliée signe cette réponse de sa propre adresse, jamais une autre
     if (m.dst !== this.me && !(m.dst === 1 && this.tk)) return; // amaran et Aputure répondent à l'adresse 1, quel que soit l'émetteur
     if (m.ctl) { if (m.pdu[0] === 0) { const a = this.acks.get(m.src + ':' + (num(m.pdu.slice(1, 3)) >> 2 & 0x1fff)); if (a) a.mask |= num(m.pdu.slice(3, 7)); } return; }
     if (m.pdu[0] >> 7) {
@@ -390,8 +391,8 @@ class Client {
     this.log(`Fabricant ${h4(le(1))}, produit ${h4(le(3))}, version ${h4(le(5))}`); els.forEach((e, i) => this.log(`Élément ${i} : standard ${e.sig.join(' ') || '-'} ; constructeur ${e.ven.join(' ') || '-'}`));
     n.sure = true;
     let r = await this.ask(n.addr, cat([0, 0, 0, 0], this.app), true, op(0x80, 3), 'clé d’application'); if (r[2]) throw Error('clé d’application refusée (code ' + r[2] + ')');
-    const tel = !els.some(e => e.ven.includes(VENDOR)) && (le(1) === 0x0211 || els.some(e => e.ven.some(v => v.startsWith(TELINK)))); if (tel) { n.proto = 'tk'; n.pid = h4(le(3)); this.log('Lampe de la famille amaran et Aputure.'); } else delete n.proto;
-    let at = els.findIndex(e => e.ven.includes(VENDOR)); const known = at >= 0; if (!known) at = Math.max(0, tel ? els.findIndex(e => e.ven.some(v => v.startsWith(TELINK))) : -1, els.findIndex(e => e.ven.length));
+    const tel = !els.some(e => e.ven.includes(VENDOR)) && (le(1) === 0x0211 || els.some(e => e.ven.some(v => v.startsWith(TELINK))) || Client.sidus(n.name)); n.cid = h4(le(1)); if (tel) { n.proto = 'tk'; n.pid = h4(le(3)); delete n.pre; delete n.autre; this.log('Lampe de la famille amaran et Aputure.'); } else delete n.proto;
+    let at = els.findIndex(e => e.ven.includes(VENDOR)); const known = at >= 0; if (known || tel) delete n.autre; else n.autre = 1; if (!known) at = Math.max(0, tel ? els.findIndex(e => e.ven.some(v => v.startsWith(TELINK))) : -1, els.findIndex(e => e.ven.length));
     const list = known ? [VENDOR] : els[at]?.ven || []; if (!known && !tel) this.log('Modèle de commande habituel absent : essai avec ' + (list.join(' ') || 'aucun'));
     n.ctl = n.addr + at; let bound = 0; n.alts = [];
     // Le modèle de commande peut exister sur plusieurs éléments : on les ouvre tous, puis la lampe dit lequel répond.
@@ -406,12 +407,16 @@ class Client {
   async dialecte() {
     const n = this.node; if (!n || n.proto || n.dit || this.sourd) return true;
     if (n.model && !n.pre) { n.dit = 1; this.save(); return true; } // elle a déjà dit son modèle avec l'écriture courte
-    if (n.pre === 2) return false;
-    if (!n.alts) await this.configure().catch(e => { if (!this.online) throw e; this.log('Nouvelle configuration : ' + e.message); });
+    if (n.pre === 2 && n.cid) return false;
+    if (!n.alts || !n.cid) await this.configure().catch(e => { if (!this.online) throw e; this.log('Nouvelle configuration : ' + e.message); });
     const repond = async () => {
       for (const q of [Cmd.version(), Cmd.status()]) try { const r = await this.ask(n.ctl, q, false, r => r[0] === 0x24 && r, 'langage', 1500, 1); this.carte = r.slice(1); return true; } catch (e) { if (!this.online) throw e; }
       const t = performance.now(); await this.cmd(Cmd.on()); for (let i = 0; i < 12 && !(this.okAt >= t); i++) await sleep(100); return this.okAt >= t; };
-    const ctl = n.ctl;
+    const ctl = n.ctl; if (n.proto) return true; // la nouvelle configuration l'a reconnue
+    // Constructeur inconnu : on lui parle d'abord comme à une amaran. Éteinte, elle se tait : on l'allume avant de conclure.
+    if (n.autre) { n.proto = 'tk';
+      for (let i = 0; i < 3; i++) { if (i === 1) await this.cmd(Tk.on()); try { await this.ask(n.ctl, Tk.status(), false, p => Tk.lit(p), 'langage', 1500, 1); delete n.pre; delete n.autre; this.save(); this.log('La lampe répond comme une amaran ou une Aputure.'); return true; } catch (e) { if (!this.online) { delete n.proto; throw e; } } }
+      delete n.proto; }
     for (const a of [ctl, ...(n.alts || []).filter(a => a !== ctl)]) for (const p of [0, 1]) {
       n.ctl = a; n.pre = p; if (!await repond()) continue;
       n.dit = 1; if (!p) delete n.pre; this.save(); this.log(`La lampe comprend nos ordres : écriture ${p ? 'complète' : 'courte'}, élément ${a - n.addr}.`); return true; }
@@ -426,8 +431,12 @@ class Client {
   // Ouvre la liaison et cherche laquelle de nos lampes est au bout. D'abord sans relais (TTL 0) : seule la lampe reliée peut répondre.
   async find(device, addrs, tries) {
     this.reached = false; this.cherche = addrs; try { await this.connect(device, tries); } finally { this.cherche = null; } if (this.sourd) { this.a = addrs[0]; this.ttl = 5; return this.a; }
-    try { for (const t of [0, 5]) for (const a of addrs) { this.a = a; this.ttl = t; try { await this.check(2500, 1); return a; } catch (e) { if (!this.online) throw e; } } } finally { this.ttl = 5; }
-    this.a = null; return null;
+    const de = a => this.s.nodes.find(n => n.addr === a), vraie = addrs.find(a => { const n = de(a); return n && this.bout >= a && this.bout < a + Math.max(1, n.els); }); this.orpheline = false;
+    if (vraie !== undefined) { this.a = vraie; return vraie; }
+    // Adresse inconnue : une lampe de notre réseau dont la fiche a disparu. Les autres peuvent répondre à travers elle : on ne croit que le direct.
+    const relais = a => { const n = de(a); return this.bout == null && (!n?.did || !device.id || n.did === device.id); };
+    try { for (const t of [0, 5]) for (const a of addrs) { if (t && !relais(a)) continue; this.a = a; this.ttl = t; try { await this.check(2500, 1); return a; } catch (e) { if (!this.online) throw e; } } } finally { this.ttl = 5; }
+    this.a = null; this.orpheline = this.bout != null && !this.s.nodes.some(n => this.bout >= n.addr && this.bout < n.addr + Math.max(1, n.els)); return null;
   }
   // Signe de vie : la version (la RC 100C y répond), sinon le TTL, sinon la composition. On garde la question qui marche.
   async ping() {
