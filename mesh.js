@@ -102,7 +102,21 @@ const Cmd = {
   hsi: (h, s, i) => { h = clamp(h, 0, 360); return lq(0x33, h >> 8, h & 255, clamp(s, 0, 100), clamp(i, 0, 100)); },
   status: () => Uint8Array.of(0x24, 0x43), version: () => Uint8Array.of(0x24, 0x32), battery: () => Uint8Array.of(0x24, 0x31),
 };
-const VENDOR = '03f6:1000';
+// Aputure et amaran (réseau Sidus) : un seul octet d'en-tête, 0x26, puis dix octets, somme de contrôle en tête et nature de l'ordre en queue.
+// Format établi par wesbos/amaran-BLE-control et clwill/amble-home (licence MIT), jamais encore vérifié ici sur une vraie lampe.
+const tk = (...p) => { const o = cat(new Uint8Array(10 - p.length), p); o[0] = o.reduce((a, b) => a + b, 0) & 255; return cat([0x26], o); };
+const mille = i => clamp(i * 10, 0, 1000);
+const Tk = {
+  on: () => tk(1, 0x8c), off: () => tk(0, 0x8c), status: () => tk(0x0e),
+  level: i => { const v = mille(i); return tk((v & 3) << 6, v >> 2, 0x8f); },
+  cct: (k, i, gm = 0) => { const v = mille(i), t = clamp(k / 10, 80, 2000), h = t > 1000, x = h ? t - 1000 : t, g = clamp(gm, -10, 10) + 10; return tk((g & 7) << 5 | (h ? 4 : 0), g >> 3 | (x & 15) << 4, x >> 4 | (v & 3) << 6, v >> 2, 0x82); },
+  hsi: (h, s, i) => { const v = mille(i); h = clamp(h, 0, 360); s = clamp(s, 0, 100); return tk((s & 3) << 6, (h & 7) << 5 | s >> 2, h >> 3 | (v & 3) << 6, v >> 2, 0x81); },
+  // État annoncé par la lampe, ou null si ce n'en est pas un.
+  lit: a => { const p = a[0] === 0x26 && a.length === 11 ? a.slice(1) : a[0] === 0xe6 && a.length === 13 ? a.slice(3) : null; if (!p || (p.slice(1).reduce((x, y) => x + y, 0) & 255) !== p[0]) return null;
+    const m = p[9] & 127, i = (p[8] << 2 | p[7] >> 6) / 10, on = !!(p[1] & 1);
+    return m === 2 ? { on, i, k: ((p[7] & 63) << 4 | p[6] >> 4) * 10 + (p[5] & 4 ? 10000 : 0), gm: ((p[6] & 15) << 3 | p[5] >> 5) - 10 } : m === 1 ? { on, i, h: (p[7] & 63) << 3 | p[6] >> 5, s: (p[6] & 31) << 2 | p[5] >> 6 } : null; },
+};
+const VENDOR = '03f6:1000', TELINK = '0211:';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const limit = (p, ms, m) => { let t; return Promise.race([p, new Promise((_, r) => t = setTimeout(() => r(Error(m)), ms))]).finally(() => clearTimeout(t)); };
@@ -173,6 +187,7 @@ class Client {
   get aid() { return this.net.aid; }
   get node() { return this.s.nodes.find(n => n.addr === this.a) || null; }
   get online() { return !!this.gatt?.on; }
+  get tk() { return this.node?.proto === 'tk'; } // amaran et Aputure
   save() { this.net.save(); }
   seq() { return this.net.seq(); }
   remove() { this.net.forget(this.a); this.a = null; }
@@ -272,7 +287,7 @@ class Client {
         g.lost = () => { if (this.gatt === g) this.gatt = null; for (const w of [...this.waits]) w.fail(Error('lampe déconnectée')); this.onState(); };
         if (Client.doux) Client.etape(5, 'premier échange'); await sleep(400 * this.pause); // laisse arriver la balise réseau
         this.sourd = false; if (Client.doux) for (let i = 1; !g.recus; i++) { try { await this.filter([0, 0]); } catch (e) { if (g.on && i > 2 && this.nodeOk(device)) { this.sourd = true; this.log('Aucune réponse ne remonte : ordres envoyés sans confirmation.' + g.bilan()); break; } if (!g.on || i > 2) throw Object.assign(Error('la lampe ne répond pas sur cette liaison.' + g.bilan()), { step: 'premier échange' }); if (!g.recus) await g.secoue(); } }
-        if (!this.sourd) try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2))); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
+        if (!this.sourd) try { await this.filter([0, 0]); await this.filter(cat([1], be(this.me, 2), this.me !== 1 && this.s.nodes.some(n => n.proto === 'tk') ? be(1, 2) : [])); } catch (e) { if (!g.on || !/pas de réponse/.test(e.message)) throw e; this.log('Filtre non confirmé : ' + e.message); }
         if (tries > 1) this.log(`Liaison ouverte en ${((Date.now() - t) / 1000).toFixed(1)} s, essai ${n}.`); this.onState(); return;
       } catch (e) { err = e; this.log(`Connexion, essai ${n} : ${e.message} (${e.step || 'réseau'}, ${((Date.now() - t) / 1000).toFixed(1)} s)`); this.drop(); if (Client.doux) { suivante(); if (e.step === 'service' && n > 1) throw e; } if (n < tries) await sleep((Client.doux ? 1200 : 2000) * this.pause); }
     }
@@ -321,7 +336,7 @@ class Client {
     if (type !== 0 && type !== 2) return; this.sourd = false;
     const m = decNet(this.k, d, this.s.iv, type === 2); if (!m) return;
     if (type === 2) return this.emit({ proxy: true, pdu: m.pdu });
-    if (m.dst !== this.me) return;
+    if (m.dst !== this.me && !(m.dst === 1 && this.tk)) return; // amaran et Aputure répondent à l'adresse 1, quel que soit l'émetteur
     if (m.ctl) { if (m.pdu[0] === 0) { const a = this.acks.get(m.src + ':' + (num(m.pdu.slice(1, 3)) >> 2 & 0x1fff)); if (a) a.mask |= num(m.pdu.slice(3, 7)); } return; }
     if (m.pdu[0] >> 7) {
       const h = segHead(m.pdu), id = m.src + ':' + h.zero;
@@ -338,7 +353,8 @@ class Client {
   }
   access(m, seq, hdr, szmic, u) {
     const dev = !(hdr & 64), o = this.node; if (!o || m.src < o.addr || m.src >= o.addr + Math.max(1, o.els)) return;
-    try { const p = ccm(dev ? unhex(this.node.dev) : this.app, aNonce(dev, szmic, seq, m.src, m.dst, m.iv), u, szmic ? 8 : 4, true); if (!dev && p[0] === 0x24 && p[1] === 0x39) { this.okAt = performance.now(); if (p[3]) this.log('Ordre refusé par la lampe : ' + hex(p)); return; } // accusé de réception d'un ordre
+    try { const p = ccm(dev ? unhex(this.node.dev) : this.app, aNonce(dev, szmic, seq, m.src, m.dst, m.iv), u, szmic ? 8 : 4, true); if (!dev && this.tk) { const e = Tk.lit(p); this.dits = (this.dits || 0) + 1; if (this.dits <= 4) this.log('Lampe → ' + hex(p) + (e ? ' ' + JSON.stringify(e) : '')); if (e) this.etat = e; return this.emit({ src: m.src, dev, p }); }
+      if (!dev && p[0] === 0x24 && p[1] === 0x39) { this.okAt = performance.now(); if (p[3]) this.log('Ordre refusé par la lampe : ' + hex(p)); return; } // accusé de réception d'un ordre
       if (!dev && !(p[1] === 0x32 && this.told)) { this.log('Lampe → ' + hex(p)); if (p[1] === 0x32) this.told = true; } this.emit({ src: m.src, dev, p }); } catch { this.log('Message illisible reçu de la lampe.'); }
   }
   async ask(dst, msg, dev, match, what, ms = 6000, tries = 3) {
@@ -356,8 +372,9 @@ class Client {
     this.log(`Fabricant ${h4(le(1))}, produit ${h4(le(3))}, version ${h4(le(5))}`); els.forEach((e, i) => this.log(`Élément ${i} : standard ${e.sig.join(' ') || '-'} ; constructeur ${e.ven.join(' ') || '-'}`));
     n.sure = true;
     let r = await this.ask(n.addr, cat([0, 0, 0, 0], this.app), true, op(0x80, 3), 'clé d’application'); if (r[2]) throw Error('clé d’application refusée (code ' + r[2] + ')');
-    let at = els.findIndex(e => e.ven.includes(VENDOR)); const known = at >= 0; if (!known) at = Math.max(0, els.findIndex(e => e.ven.length));
-    const list = known ? [VENDOR] : els[at]?.ven || []; if (!known) this.log('Modèle de commande habituel absent : essai avec ' + (list.join(' ') || 'aucun'));
+    const tel = !els.some(e => e.ven.includes(VENDOR)) && (le(1) === 0x0211 || els.some(e => e.ven.some(v => v.startsWith(TELINK)))); if (tel) { n.proto = 'tk'; n.pid = h4(le(3)); this.log('Lampe de la famille amaran et Aputure.'); } else delete n.proto;
+    let at = els.findIndex(e => e.ven.includes(VENDOR)); const known = at >= 0; if (!known) at = Math.max(0, tel ? els.findIndex(e => e.ven.some(v => v.startsWith(TELINK))) : -1, els.findIndex(e => e.ven.length));
+    const list = known ? [VENDOR] : els[at]?.ven || []; if (!known && !tel) this.log('Modèle de commande habituel absent : essai avec ' + (list.join(' ') || 'aucun'));
     n.ctl = n.addr + at; let bound = 0;
     for (const m of list) { const [cid, id] = m.split(':').map(x => parseInt(x, 16)); r = await this.ask(n.addr, cat([0x80, 0x3d, n.ctl & 255, n.ctl >> 8, 0, 0, cid & 255, cid >> 8, id & 255, id >> 8]), true, op(0x80, 0x3e), 'liaison'); if (r[2]) this.log(`Liaison ${m} refusée (code ${r[2]})`); else bound++; }
     if (!bound) throw Error('aucun modèle de commande utilisable');
@@ -378,12 +395,12 @@ class Client {
     const n = this.node.addr, ways = {
       version: () => this.ask(this.node.ctl, Cmd.version(), false, r => r[0] === 0x24 && r, 'présence', 2500, 1),
       ttl: () => this.ask(n, Uint8Array.of(0x80, 0x0c), true, p => p[0] === 0x80 && p[1] === 0x0e && p, 'présence', 2500, 1),
-      composition: () => this.check(4000, 1) };
+      composition: () => this.check(4000, 1) }; if (this.tk) delete ways.version; // une amaran éteinte ne répond plus aux questions sur la lumière, mais le réseau répond toujours
     let err; for (const m of this.how ? [this.how] : Object.keys(ways)) try { await ways[m](); this.how = m; return; } catch (e) { err = e; if (!this.online) break; }
     throw err;
   }
-  async model() { const m = String.fromCharCode(...await this.read(Cmd.version())).match(/([A-Za-z0-9][A-Za-z0-9 +.-]*)\w*?_V([\w.]+)\W*$/); return m && { name: m[1].trim(), ver: m[2] }; }
+  async model() { if (this.tk) return null; const m = String.fromCharCode(...await this.read(Cmd.version())).match(/([A-Za-z0-9][A-Za-z0-9 +.-]*)\w*?_V([\w.]+)\W*$/); return m && { name: m[1].trim(), ver: m[2] }; }
   forgetLocal() { this.remove(); this.drop(); }
 }
-return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Net, Client, halt, sleep, rnd, long, asErr };
+return { cat, hex, unhex, be, num, eq, aes, cmac, ccm, s1, k1, k2, k3, k4, netKeys, encNet, decNet, aNonce, segment, segHead, segAck, provKeys, ecdh, frags, joiner, lq, Cmd, Tk, Net, Client, halt, sleep, rnd, long, asErr };
 })();
