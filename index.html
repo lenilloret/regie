@@ -841,12 +841,12 @@ const planFeu=()=>ask('Nouveau plan de feu','Nom','Plan de feu '+(PJ.list.filter
 const IOS=!window.regieNatif&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 const AP={iPhone:'de l’iPhone',iPad:'de l’iPad'}[window.regieNatif?.ap]||(IOS||!/Macintosh/.test(navigator.userAgent)?'de l’appareil':'du Mac');
 let btOff=false;const canBT=!!navigator.bluetooth&&typeof Mesh!=='undefined',MK='regie-mesh-v1',links=new Map();
-if(canBT&&IOS){Mesh.Client.uuid=Mesh.long;Mesh.Client.doux=true}
-let net=null,job='',lines=[];
+if(canBT&&IOS){Mesh.Client.uuid=Mesh.long;Mesh.Client.doux=true;Mesh.Client.etape=(n,t)=>{pasBT=`${n} sur 8 (${t})`;if(job&&dlg.open&&$('dm'))$('dm').textContent=`Étape ${n} sur 8 : ${t}…`}}
+let net=null,job='',pasBT='',lines=[];
 // Le journal survit au rechargement : c'est souvent là qu'on en a besoin.
 const JK='regie-journal';{const v=LS.get(JK);if(Array.isArray(v))lines=v.slice(-200).map(String)}
 let logT;const keepLog=()=>{clearTimeout(logT);LS.set(JK,lines.slice(-200))},log=t=>{lines.push(new Date().toLocaleTimeString('fr-FR')+'  '+t);if(lines.length>300)lines.shift();clearTimeout(logT);logT=setTimeout(keepLog,1000)};
-addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 29'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
+addEventListener('pagehide',keepLog);lines=lines.filter(t=>!/Lampe → 24393a00$/.test(t));log('— Régie ouverte, version 30'+(window.regieNatif?', app '+regieNatif.ap:'')+(location.hash==='#calme'?', sans recherche automatique':'')+' —');
 if(IOS)log('Navigateur : '+(navigator.userAgent.match(/Bluefy\S*/)?.[0]||'autre')+', iOS '+(navigator.userAgent.match(/OS (\d+[_.\d]*)/)?.[1]||'?')+'. Bluetooth : '+(navigator.bluetooth?['requestDevice','getAvailability','getDevices'].map(f=>f+(typeof navigator.bluetooth[f]==='function'?' oui':' non')).join(', '):'absent')+'.');
 if(canBT)try{net=new Mesh.Net({load(){const t=localStorage.getItem(MK);return t?JSON.parse(t):null},save(s){localStorage.setItem(MK,JSON.stringify(s))}});net.save()}catch(e){net=null;log('Enregistrement impossible : '+e.message)}
 const freeNodes=()=>(net?.s.nodes||[]).filter(n=>!S.lamps.some(l=>l.ad===n.addr));
@@ -903,13 +903,13 @@ let giveUp=null,trying=null;
 const chooser=f=>IOS?chooserIOS(f):Promise.race([radio().requestDevice({filters:f.map(s=>({services:[s]})),optionalServices:[0x1827,0x1828]}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
 // Bluefy : identifiants en toutes lettres, et notre fenêtre s'efface pour ne pas passer devant sa liste. Si rien ne vient, on peut demander tous les appareils.
 let tout=false,rate=false;
-async function chooserIOS(f){const all=tout,ids=[0x1827,0x1828].map(Mesh.long);tout=false;rate=true;if(dlg.open)dlg.close();note('Choisis ta lampe dans la liste de Bluefy.');
+async function chooserIOS(f){const all=tout,ids=[0x1827,0x1828].map(Mesh.long);tout=false;rate=true;pasBT='';if(dlg.open)dlg.close();note('Choisis ta lampe dans la liste de Bluefy.');
  log('Liste de Bluefy demandée'+(all?', tous les appareils.':'.'));const late=setTimeout(()=>{log('Toujours aucune réponse de la liste après 8 s.');note('Pas de liste à l’écran ? Réglages, puis « Mes lampes ».')},8000);
  try{const d=await Promise.race([radio().requestDevice(all?{acceptAllDevices:true,optionalServices:ids}:{filters:f.map(s=>({services:[Mesh.long(s)]})),optionalServices:ids}),new Promise((_,no)=>giveUp=()=>no(Error('Connexion annulée.')))]);
   if(!d?.gatt)throw Error('Bluefy n’a rendu aucun appareil.');rate=false;log('Appareil choisi.');return d}
  catch(x){const e=Mesh.asErr(x,'Bluefy n’a rendu aucune lampe');log('Liste de Bluefy : '+(e.name||'')+' '+e.message);throw e}
  finally{clearTimeout(late);if(job&&!dlg.open)finder()}}
-const why=e=>e.name==='NotFoundError'?'Aucune lampe choisie.':e.message;
+const why=e=>e.name==='NotFoundError'&&!e.step?'Aucune lampe choisie.':e.message+(IOS&&pasBT&&!/annulée/.test(e.message)?' Arrêt à l’étape '+pasBT+', version 30.':'');
 // Ouvre la liaison, termine la configuration si besoin, puis laisse la boucle d'envoi appliquer le plan.
 async function open(k,tries){
  k.busy=true;k.ready=false;k.dark=undefined;refresh();
@@ -1008,7 +1008,7 @@ const plug=(want=null,pour=null)=>!NB&&!IOS&&stale&&!anyReady()&&!job&&relaunch(
  if(cl.a==null){
   tell(known.length?'La lampe ne reconnaît plus la régie. Nouvel appairage…':'Appairage en cours. Garde la lampe allumée.');cl.drop();
   try{await cl.provision(dev)}catch(e){on();log(e.message);
-   if(!cl.node){if(!silent||known.length!==1)throw Error(known.length?'Cette lampe est liée à une autre application. Réinitialise son Bluetooth, puis réessaie.':e.message);cl.a=known[0];unsure=true}}
+   if(!cl.node){if(!silent||known.length!==1)throw IOS&&e.step!=='service'?e:Error(known.length||IOS?'Cette lampe est liée à une autre application. Réinitialise son Bluetooth, puis réessaie.':e.message);cl.a=known[0];unsure=true}}
   if(!unsure){fresh=true;tell('La lampe redémarre son Bluetooth…');await Mesh.sleep(3500);on();tell('Configuration de la lampe…')}}
  on();const k=attach(cl,dev);k.lost=lost||k.lost;k.unsure=unsure;await open(k,fresh?6:3);on();lostAt=0;place(k.a,want,fresh,pour)}));
 // Passage d'un appareil à l'autre : lampes appairées, projets et effets, par le presse-papiers (partagé entre appareils Apple du même compte).
@@ -1087,7 +1087,7 @@ const tick=()=>{const now=performance.now();if(anim)step();for(const l of S.lamp
  for(const k of links.values())if(k.ready){
   // Chaque ordre est accusé par la lampe : s'il en venait et qu'il n'en vient plus, la liaison est morte.
   const ok=k.cl.okAt||0;if(ok>k.from){if(ok!==k.seen){k.seen=ok;k.heard=true;k.mute=0;k.beat=Math.max(k.beat,ok);if(k.unsure){k.unsure=false;refresh()}}if(k.due&&ok>=k.due)k.due=0;
-   if(IOS&&k.due&&now-k.due>2500&&now-k.at>2500)k.last='';
+   if(IOS&&k.due&&now-k.due>900&&now-k.at>600)k.last='';
    if(k.due&&now-k.due>(IOS?25000:5000)){log(nameOf(k)+' : ordres sans réponse.');k.due=0;k.cl.drop();continue}}
   if(!k.beating&&!k.deaf&&now-k.beat>5000)beat(k)}};
 // Le Worker garde la cadence quand l'onglet passe en arrière-plan ; la minuterie simple prend le relais s'il est refusé.
